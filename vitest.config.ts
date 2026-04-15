@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 export default defineConfig({
   resolve: {
     alias: {
+      "openclaw/plugin-sdk/config-runtime": resolve("./test/openclaw-mocks.ts"),
       "openclaw/plugin-sdk/speech": resolve("./test/openclaw-mocks.ts"),
       "openclaw/plugin-sdk/realtime-transcription": resolve("./test/openclaw-mocks.ts"),
       "openclaw/plugin-sdk/provider-auth-runtime": resolve("./test/openclaw-mocks.ts"),

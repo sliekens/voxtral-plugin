@@ -6,6 +6,20 @@
  * during development without requiring openclaw to be installed.
  */
 
+declare module "openclaw/plugin-sdk/config-runtime" {
+  /** Opaque openclaw configuration object passed through provider callbacks. */
+  export type OpenClawConfig = {
+    models?: {
+      providers?: Record<string, unknown>;
+    };
+    auth?: {
+      order?: Record<string, unknown>;
+      profiles?: Record<string, unknown>;
+    };
+    [key: string]: unknown;
+  };
+}
+
 declare module "openclaw/plugin-sdk/plugin-entry" {
   /** Context passed to plugin.register(api). */
   export type OpenClawPluginApi = {

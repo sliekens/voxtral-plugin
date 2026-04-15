@@ -1,6 +1,7 @@
 import { Mistral } from "@mistralai/mistralai";
 import { requireApiKey, resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth-runtime";
 import { normalizeResolvedSecretInputString } from "openclaw/plugin-sdk/secret-input";
+import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
 import type {
   RealtimeTranscriptionProviderPlugin,
   RealtimeTranscriptionProviderConfig,
@@ -35,10 +36,9 @@ function normalizeVoxtralSttBaseUrl(baseUrl?: string): string {
 }
 
 function findVoxtralModelProviderConfig(
-  cfg: unknown,
+  cfg: OpenClawConfig | undefined,
 ): Record<string, unknown> | undefined {
-  const c = asObject(cfg);
-  const providers = asObject((c as { models?: { providers?: unknown } })?.models?.providers);
+  const providers = asObject(cfg?.models?.providers);
   if (!providers) {
     return undefined;
   }
@@ -51,11 +51,9 @@ function findVoxtralModelProviderConfig(
 }
 
 function resolveMistralCfgAuthKind(
-  cfg: unknown,
+  cfg: OpenClawConfig | undefined,
 ): "configured" | "empty-order" | "none" {
-  const c = asObject(cfg);
-  const auth = asObject((c as { auth?: unknown })?.auth);
-  const order = asObject((auth as { order?: unknown } | undefined)?.order);
+  const order = asObject(cfg?.auth?.order);
   if (order) {
     for (const [key, val] of Object.entries(order)) {
       if (normalizeProviderId(key) === "mistral") {
@@ -63,7 +61,7 @@ function resolveMistralCfgAuthKind(
       }
     }
   }
-  const profiles = asObject((auth as { profiles?: unknown } | undefined)?.profiles);
+  const profiles = asObject(cfg?.auth?.profiles);
   if (
     profiles &&
     Object.values(profiles).some(
@@ -77,7 +75,7 @@ function resolveMistralCfgAuthKind(
 
 function normalizeVoxtralSttProviderConfig(
   rawConfig: Record<string, unknown>,
-  cfg: unknown,
+  cfg: OpenClawConfig | undefined,
 ): VoxtralSttProviderConfig {
   const providers = asObject(rawConfig.providers);
   const raw = asObject(providers?.voxtral) ?? asObject(rawConfig.voxtral);
@@ -99,7 +97,7 @@ function normalizeVoxtralSttProviderConfig(
 
 function readVoxtralSttProviderConfig(
   config: RealtimeTranscriptionProviderConfig,
-  cfg?: unknown,
+  cfg?: OpenClawConfig,
 ): VoxtralSttProviderConfig {
   const normalized = normalizeVoxtralSttProviderConfig({}, cfg);
   return {
@@ -131,8 +129,8 @@ function createVoxtralTranscriptionSession(
         // Resolve API key at connect time since this is the async phase
         let apiKey = config.apiKey ?? trimToUndefined(process.env.MISTRAL_API_KEY);
         if (!apiKey) {
-          const auth = await resolveApiKeyForProvider({ provider: "voxtral" });
-          apiKey = requireApiKey(auth, "voxtral");
+          const auth = await resolveApiKeyForProvider({ provider: "mistral" });
+          apiKey = requireApiKey(auth, "mistral");
         }
         _client = new Mistral({ apiKey, serverURL: toVoxtralSdkServerUrl(config.baseUrl) });
         isConnected = true;
@@ -170,14 +168,15 @@ export function buildVoxtralTranscriptionProvider(): RealtimeTranscriptionProvid
     aliases: ["voxtral-stt"],
     autoSelectOrder: 15,
     resolveConfig: ({ cfg, rawConfig }: RealtimeTranscriptionProviderResolveConfigContext) =>
-      normalizeVoxtralSttProviderConfig(rawConfig, cfg),
+      normalizeVoxtralSttProviderConfig(rawConfig, cfg as OpenClawConfig | undefined),
     isConfigured: ({ cfg, providerConfig }: RealtimeTranscriptionProviderConfiguredContext) => {
-      const config = readVoxtralSttProviderConfig(providerConfig, cfg);
+      const c = cfg as OpenClawConfig | undefined;
+      const config = readVoxtralSttProviderConfig(providerConfig, c);
       return (
         Boolean(config.apiKey) ||
         Boolean(trimToUndefined(process.env.MISTRAL_API_KEY)) ||
-        hasConfiguredSecret(findVoxtralModelProviderConfig(cfg)?.apiKey) ||
-        resolveMistralCfgAuthKind(cfg) === "configured"
+        hasConfiguredSecret(findVoxtralModelProviderConfig(c)?.apiKey) ||
+        resolveMistralCfgAuthKind(c) === "configured"
       );
     },
     createSession: (req: RealtimeTranscriptionSessionCreateRequest) =>

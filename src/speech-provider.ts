@@ -1,6 +1,7 @@
 import { Mistral } from "@mistralai/mistralai";
 import { requireApiKey, resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth-runtime";
 import { normalizeResolvedSecretInputString } from "openclaw/plugin-sdk/secret-input";
+import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
 import type {
   SpeechProviderPlugin,
   SpeechDirectiveTokenParseContext,
@@ -48,10 +49,9 @@ function normalizeVoxtralTtsBaseUrl(baseUrl?: string): string {
 }
 
 function findVoxtralModelProviderConfig(
-  cfg: unknown,
+  cfg: OpenClawConfig | undefined,
 ): Record<string, unknown> | undefined {
-  const c = asObject(cfg);
-  const providers = asObject((c as { models?: { providers?: unknown } })?.models?.providers);
+  const providers = asObject(cfg?.models?.providers);
   if (!providers) {
     return undefined;
   }
@@ -64,11 +64,9 @@ function findVoxtralModelProviderConfig(
 }
 
 function resolveMistralCfgAuthKind(
-  cfg: unknown,
+  cfg: OpenClawConfig | undefined,
 ): "configured" | "empty-order" | "none" {
-  const c = asObject(cfg);
-  const auth = asObject((c as { auth?: unknown })?.auth);
-  const order = asObject((auth as { order?: unknown } | undefined)?.order);
+  const order = asObject(cfg?.auth?.order);
   if (order) {
     for (const [key, val] of Object.entries(order)) {
       if (normalizeProviderId(key) === "mistral") {
@@ -76,7 +74,7 @@ function resolveMistralCfgAuthKind(
       }
     }
   }
-  const profiles = asObject((auth as { profiles?: unknown } | undefined)?.profiles);
+  const profiles = asObject(cfg?.auth?.profiles);
   if (
     profiles &&
     Object.values(profiles).some(
@@ -90,7 +88,7 @@ function resolveMistralCfgAuthKind(
 
 function normalizeVoxtralProviderConfig(
   rawConfig: Record<string, unknown>,
-  cfg: unknown,
+  cfg: OpenClawConfig | undefined,
 ): VoxtralProviderConfig {
   const providers = asObject(rawConfig.providers);
   const raw = asObject(providers?.voxtral) ?? asObject(rawConfig.voxtral);
@@ -112,7 +110,7 @@ function normalizeVoxtralProviderConfig(
 
 function readVoxtralProviderConfig(
   config: SpeechProviderConfig,
-  cfg: unknown,
+  cfg: OpenClawConfig | undefined,
 ): VoxtralProviderConfig {
   const normalized = normalizeVoxtralProviderConfig({}, cfg);
   return {
@@ -285,7 +283,7 @@ function formatVoxtralErrorPayload(payload: unknown): string | undefined {
     type ? `type=${type}` : undefined,
     code ? `code=${code}` : undefined,
   ]
-    .filter(Boolean)
+    .filter((v): v is string => Boolean(v))
     .join(", ");
   if (message && metadata) {
     return `${truncateErrorDetail(message)} [${metadata}]`;
@@ -300,22 +298,18 @@ function formatVoxtralErrorPayload(payload: unknown): string | undefined {
 }
 
 async function resolveVoxtralApiKey(params: {
-  cfg: unknown;
+  cfg: OpenClawConfig | undefined;
   providerConfig: VoxtralProviderConfig;
 }): Promise<string> {
   const configuredApiKey = params.providerConfig.apiKey;
   if (configuredApiKey) {
     return configuredApiKey;
   }
-  const envKey = process.env.MISTRAL_API_KEY;
-  if (envKey?.trim()) {
-    return envKey.trim();
-  }
   const auth = await resolveApiKeyForProvider({
-    provider: "voxtral",
+    provider: "mistral",
     cfg: params.cfg,
   });
-  return requireApiKey(auth, "voxtral");
+  return requireApiKey(auth, "mistral");
 }
 
 type MistralSdkError = { statusCode: number; body: string };
@@ -341,7 +335,7 @@ async function voxtralTTS(params: {
   baseUrl: string;
   model: string;
   voice: string;
-  responseFormat: string;
+  responseFormat: "mp3" | "opus" | "pcm" | "wav";
   timeoutMs: number;
 }): Promise<Buffer> {
   const { text, apiKey, baseUrl, model, voice, responseFormat, timeoutMs } = params;
@@ -384,14 +378,14 @@ export function buildVoxtralSpeechProvider(): SpeechProviderPlugin {
     autoSelectOrder: 15,
     models: [DEFAULT_VOXTRAL_TTS_MODEL],
     resolveConfig: ({ cfg, rawConfig }: SpeechProviderResolveConfigContext) =>
-      normalizeVoxtralProviderConfig(rawConfig, cfg),
+      normalizeVoxtralProviderConfig(rawConfig, cfg as OpenClawConfig | undefined),
     parseDirectiveToken,
     resolveTalkConfig: ({
       cfg,
       baseTtsConfig,
       talkProviderConfig,
     }: SpeechProviderResolveTalkConfigContext) => {
-      const base = normalizeVoxtralProviderConfig(baseTtsConfig, cfg);
+      const base = normalizeVoxtralProviderConfig(baseTtsConfig, cfg as OpenClawConfig | undefined);
       return {
         ...base,
         ...(talkProviderConfig.apiKey === undefined
@@ -426,20 +420,19 @@ export function buildVoxtralSpeechProvider(): SpeechProviderPlugin {
         : { model: trimToUndefined(params.modelId) }),
     }),
     isConfigured: ({ cfg, providerConfig }: SpeechProviderConfiguredContext) => {
-      const config = readVoxtralProviderConfig(providerConfig, cfg);
+      const c = cfg as OpenClawConfig | undefined;
+      const config = readVoxtralProviderConfig(providerConfig, c);
       return (
         Boolean(config.apiKey) ||
         Boolean(trimToUndefined(process.env.MISTRAL_API_KEY)) ||
-        hasConfiguredSecret(findVoxtralModelProviderConfig(cfg)?.apiKey) ||
-        resolveMistralCfgAuthKind(cfg) === "configured"
+        hasConfiguredSecret(findVoxtralModelProviderConfig(c)?.apiKey) ||
+        resolveMistralCfgAuthKind(c) === "configured"
       );
     },
     synthesizeTelephony: async (req: SpeechTelephonySynthesisRequest) => {
-      const config = readVoxtralProviderConfig(req.providerConfig, req.cfg);
-      const apiKey = await resolveVoxtralApiKey({
-        cfg: req.cfg,
-        providerConfig: config,
-      });
+      const cfg = req.cfg as OpenClawConfig | undefined;
+      const config = readVoxtralProviderConfig(req.providerConfig, cfg);
+      const apiKey = await resolveVoxtralApiKey({ cfg, providerConfig: config });
       // Request WAV instead of PCM because:
       // 1. Voxtral's response_format=pcm returns f32le, but the telephony pipeline expects s16le.
       //    Feeding f32le directly caused completely distorted inbound greeting audio.
@@ -459,12 +452,10 @@ export function buildVoxtralSpeechProvider(): SpeechProviderPlugin {
       return { audioBuffer, outputFormat: "pcm", sampleRate };
     },
     synthesize: async (req: SpeechSynthesisRequest) => {
-      const config = readVoxtralProviderConfig(req.providerConfig, req.cfg);
+      const cfg = req.cfg as OpenClawConfig | undefined;
+      const config = readVoxtralProviderConfig(req.providerConfig, cfg);
       const overrides = readVoxtralOverrides(req.providerOverrides);
-      const apiKey = await resolveVoxtralApiKey({
-        cfg: req.cfg,
-        providerConfig: config,
-      });
+      const apiKey = await resolveVoxtralApiKey({ cfg, providerConfig: config });
       const responseFormat = req.target === "voice-note" ? "opus" : "mp3";
       const audioBuffer = await voxtralTTS({
         text: req.text,

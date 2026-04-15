@@ -56,7 +56,7 @@ function findVoxtralModelProviderConfig(
     return undefined;
   }
   for (const [providerId, providerConfig] of Object.entries(providers)) {
-    if (normalizeProviderId(providerId) === "voxtral") {
+    if (normalizeProviderId(providerId) === "mistral") {
       return asObject(providerConfig);
     }
   }

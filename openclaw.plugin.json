@@ -1,0 +1,16 @@
+{
+  "id": "voxtral",
+  "name": "Voxtral Speech",
+  "description": "Voxtral TTS and STT integration plugin",
+  "contracts": {
+    "speechProviders": ["voxtral"],
+    "realtimeTranscriptionProviders": ["voxtral"]
+  },
+  "providerAuthEnvVars": {
+    "voxtral": ["MISTRAL_API_KEY"]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false
+  }
+}

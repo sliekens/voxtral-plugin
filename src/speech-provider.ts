@@ -20,17 +20,17 @@ import {
   truncateErrorDetail,
 } from "openclaw/plugin-sdk/speech";
 
-const DEFAULT_VOXTRAL_TTS_MODEL = "voxtral-mini-tts-2603";
+const DEFAULT_MISTRAL_TTS_MODEL = "voxtral-mini-tts-2603";
 const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
 
-type VoxtralProviderConfig = {
+type MistralTtsProviderConfig = {
   apiKey?: string;
   baseUrl: string;
   model: string;
   voice: string;
 };
 
-type VoxtralTtsOverrides = {
+type MistralTtsOverrides = {
   model?: string;
   voice?: string;
 };
@@ -43,12 +43,12 @@ function hasConfiguredSecret(value: unknown): boolean {
   return (typeof value === "string" && value.trim().length > 0) || asObject(value) != null;
 }
 
-function normalizeVoxtralTtsBaseUrl(baseUrl?: string): string {
+function normalizeMistralTtsBaseUrl(baseUrl?: string): string {
   const trimmed = baseUrl?.trim();
   return trimmed ? trimmed.replace(/\/+$/, "") : MISTRAL_BASE_URL;
 }
 
-function findVoxtralModelProviderConfig(
+function findMistralModelProviderConfig(
   cfg: OpenClawConfig | undefined,
 ): Record<string, unknown> | undefined {
   const providers = asObject(cfg?.models?.providers);
@@ -56,7 +56,7 @@ function findVoxtralModelProviderConfig(
     return undefined;
   }
   for (const [providerId, providerConfig] of Object.entries(providers)) {
-    if (normalizeProviderId(providerId) === "voxtral") {
+    if (normalizeProviderId(providerId) === "mistral") {
       return asObject(providerConfig);
     }
   }
@@ -78,7 +78,7 @@ function resolveMistralCfgAuthKind(
   if (
     profiles &&
     Object.values(profiles).some(
-      (profile) => normalizeProviderId(asObject(profile as object)?.provider) === "mistral",
+      (profile) => normalizeProviderId(asObject(profile)?.provider) === "mistral",
     )
   ) {
     return "configured";
@@ -86,36 +86,36 @@ function resolveMistralCfgAuthKind(
   return "none";
 }
 
-function normalizeVoxtralProviderConfig(
+function normalizeMistralProviderConfig(
   rawConfig: Record<string, unknown>,
   cfg: OpenClawConfig | undefined,
-): VoxtralProviderConfig {
+): MistralTtsProviderConfig {
   const providers = asObject(rawConfig.providers);
-  const raw = asObject(providers?.voxtral) ?? asObject(rawConfig.voxtral);
-  const modelProvider = findVoxtralModelProviderConfig(cfg);
+  const raw = asObject(providers?.mistral) ?? asObject(rawConfig.mistral);
+  const modelProvider = findMistralModelProviderConfig(cfg);
   return {
     apiKey: normalizeResolvedSecretInputString({
       value: raw?.apiKey,
-      path: "messages.tts.providers.voxtral.apiKey",
+      path: "messages.tts.providers.mistral.apiKey",
     }),
-    baseUrl: normalizeVoxtralTtsBaseUrl(
+    baseUrl: normalizeMistralTtsBaseUrl(
       trimToUndefined(raw?.baseUrl) ??
-        trimToUndefined(process.env.VOXTRAL_TTS_BASE_URL) ??
+        trimToUndefined(process.env.MISTRAL_TTS_BASE_URL) ??
         trimToUndefined(modelProvider?.baseUrl),
     ),
-    model: trimToUndefined(raw?.model) ?? DEFAULT_VOXTRAL_TTS_MODEL,
+    model: trimToUndefined(raw?.model) ?? DEFAULT_MISTRAL_TTS_MODEL,
     voice: trimToUndefined(raw?.voice) ?? "",
   };
 }
 
-function readVoxtralProviderConfig(
+function readMistralProviderConfig(
   config: SpeechProviderConfig,
   cfg: OpenClawConfig | undefined,
-): VoxtralProviderConfig {
-  const normalized = normalizeVoxtralProviderConfig({}, cfg);
+): MistralTtsProviderConfig {
+  const normalized = normalizeMistralProviderConfig({}, cfg);
   return {
     apiKey: trimToUndefined(config.apiKey) ?? normalized.apiKey,
-    baseUrl: normalizeVoxtralTtsBaseUrl(
+    baseUrl: normalizeMistralTtsBaseUrl(
       trimToUndefined(config.baseUrl) ?? normalized.baseUrl,
     ),
     model: trimToUndefined(config.model) ?? normalized.model,
@@ -123,9 +123,9 @@ function readVoxtralProviderConfig(
   };
 }
 
-function readVoxtralOverrides(
+function readMistralOverrides(
   overrides: SpeechProviderOverrides | undefined,
-): VoxtralTtsOverrides {
+): MistralTtsOverrides {
   if (!overrides) {
     return {};
   }
@@ -137,25 +137,25 @@ function readVoxtralOverrides(
 
 function parseDirectiveToken(ctx: SpeechDirectiveTokenParseContext) {
   switch (ctx.key) {
-    case "voxtralvoice":
-    case "voxtralvoiceid":
-    case "voxtral_voice":
-    case "voxtral_voice_id":
+    case "mistralvoice":
+    case "mistralvoiceid":
+    case "mistral_voice":
+    case "mistral_voice_id":
       if (!ctx.policy.allowVoice) {
         return { handled: true };
       }
       if (!ctx.value.trim()) {
-        return { handled: true, warnings: [`invalid Voxtral voice "${ctx.value}"`] };
+        return { handled: true, warnings: [`invalid Mistral voice "${ctx.value}"`] };
       }
       return { handled: true, overrides: { voice: ctx.value.trim() } };
-    case "voxtralmodel":
-    case "voxtralmodelid":
-    case "voxtral_model":
+    case "mistralmodel":
+    case "mistralmodelid":
+    case "mistral_model":
       if (!ctx.policy.allowModelId) {
         return { handled: true };
       }
       if (!ctx.value.trim()) {
-        return { handled: true, warnings: [`invalid Voxtral model "${ctx.value}"`] };
+        return { handled: true, warnings: [`invalid Mistral model "${ctx.value}"`] };
       }
       return { handled: true, overrides: { model: ctx.value.trim() } };
     default:
@@ -168,25 +168,28 @@ function getRiffChunkSpan(chunkSize: number): number {
   return 8 + chunkSize + (chunkSize % 2);
 }
 
-type WavFmt = {
+type WavChunkInfo = {
+  audioData: Buffer;
   audioFormat: number;
   numChannels: number;
   sampleRate: number;
   bitsPerSample: number;
 };
 
-function parseWavChunk(buffer: Buffer): WavFmt & { audioData: Buffer } {
+function parseWavChunk(buffer: Buffer): WavChunkInfo {
   if (buffer.length < 12) {
-    throw new Error("Voxtral TTS WAV response too short");
+    throw new Error("Mistral TTS WAV response too short");
   }
   if (
     buffer.toString("ascii", 0, 4) !== "RIFF" ||
     buffer.toString("ascii", 8, 12) !== "WAVE"
   ) {
-    throw new Error("Voxtral TTS WAV response is not a valid RIFF/WAVE file");
+    throw new Error("Mistral TTS WAV response is not a valid RIFF/WAVE file");
   }
   // Scan all chunks from byte 12 — fmt may not be first (e.g. JUNK/LIST may precede it)
-  let fmt: WavFmt | undefined;
+  let fmt:
+    | { audioFormat: number; numChannels: number; sampleRate: number; bitsPerSample: number }
+    | undefined;
   let offset = 12;
   while (offset + 8 <= buffer.length) {
     const chunkId = buffer.toString("ascii", offset, offset + 4);
@@ -195,7 +198,7 @@ function parseWavChunk(buffer: Buffer): WavFmt & { audioData: Buffer } {
       // fmt chunk data layout: audioFormat(2) numChannels(2) sampleRate(4)
       //   byteRate(4) blockAlign(2) bitsPerSample(2) — 16 bytes minimum
       if (chunkSize < 16 || buffer.length < offset + 24) {
-        throw new Error("Voxtral TTS WAV response fmt chunk too short");
+        throw new Error("Mistral TTS WAV response fmt chunk too short");
       }
       fmt = {
         audioFormat: buffer.readUInt16LE(offset + 8),
@@ -205,7 +208,7 @@ function parseWavChunk(buffer: Buffer): WavFmt & { audioData: Buffer } {
       };
     } else if (chunkId === "data") {
       if (!fmt) {
-        throw new Error("Voxtral TTS WAV response data chunk before fmt chunk");
+        throw new Error("Mistral TTS WAV response data chunk before fmt chunk");
       }
       const audioData = buffer.subarray(offset + 8, offset + 8 + chunkSize);
       return { audioData, ...fmt };
@@ -213,17 +216,17 @@ function parseWavChunk(buffer: Buffer): WavFmt & { audioData: Buffer } {
     offset += getRiffChunkSpan(chunkSize);
   }
   if (!fmt) {
-    throw new Error("Voxtral TTS WAV response missing fmt chunk");
+    throw new Error("Mistral TTS WAV response missing fmt chunk");
   }
-  throw new Error("Voxtral TTS WAV response missing data chunk");
+  throw new Error("Mistral TTS WAV response missing data chunk");
 }
 
 /**
- * Decode a Voxtral WAV response to mono s16le PCM.
+ * Decode a Mistral WAV response to mono s16le PCM.
  * Handles f32le (audioFormat=3) and s16le (audioFormat=1) WAV sources.
  * Returns the raw s16le buffer and the sample rate from the WAV header.
  */
-export function decodeVoxtralWavToS16le(
+export function decodeMistralWavToS16le(
   buffer: Buffer,
 ): { audioBuffer: Buffer; sampleRate: number } {
   const { audioData, sampleRate, numChannels, bitsPerSample, audioFormat } =
@@ -263,13 +266,13 @@ export function decodeVoxtralWavToS16le(
   }
 
   throw new Error(
-    `Voxtral TTS WAV: unsupported format (audioFormat=${audioFormat}, bitsPerSample=${bitsPerSample})`,
+    `Mistral TTS WAV: unsupported format (audioFormat=${audioFormat}, bitsPerSample=${bitsPerSample})`,
   );
 }
 
-function formatVoxtralErrorPayload(payload: unknown): string | undefined {
+function formatMistralErrorPayload(payload: unknown): string | undefined {
   const root = asObject(payload);
-  const subject = asObject((root?.error) as object | undefined) ?? root;
+  const subject = asObject(root?.error) ?? root;
   if (!subject) {
     return undefined;
   }
@@ -297,9 +300,9 @@ function formatVoxtralErrorPayload(payload: unknown): string | undefined {
   return undefined;
 }
 
-async function resolveVoxtralApiKey(params: {
+async function resolveMistralApiKey(params: {
   cfg: OpenClawConfig | undefined;
-  providerConfig: VoxtralProviderConfig;
+  providerConfig: MistralTtsProviderConfig;
 }): Promise<string> {
   const configuredApiKey = params.providerConfig.apiKey;
   if (configuredApiKey) {
@@ -312,24 +315,22 @@ async function resolveVoxtralApiKey(params: {
   return requireApiKey(auth, "mistral");
 }
 
-type MistralSdkError = { statusCode: number; body: string };
-
-function isMistralSdkError(err: unknown): err is MistralSdkError {
+function isMistralSdkError(err: unknown): err is { statusCode: number; body: string } {
   return (
     err != null &&
     typeof err === "object" &&
-    typeof (err as MistralSdkError).statusCode === "number" &&
-    typeof (err as MistralSdkError).body === "string"
+    typeof (err as Record<string, unknown>).statusCode === "number" &&
+    typeof (err as Record<string, unknown>).body === "string"
   );
 }
 
-function toVoxtralSdkServerUrl(baseUrl: string): string {
+function toMistralSdkServerUrl(baseUrl: string): string {
   // The SDK appends /v1/audio/speech to its serverURL. Our baseUrl config
   // includes /v1 as part of the REST API path prefix, so strip the suffix.
   return baseUrl.replace(/\/v1$/, "");
 }
 
-async function voxtralTTS(params: {
+async function mistralTTS(params: {
   text: string;
   apiKey: string;
   baseUrl: string;
@@ -339,7 +340,7 @@ async function voxtralTTS(params: {
   timeoutMs: number;
 }): Promise<Buffer> {
   const { text, apiKey, baseUrl, model, voice, responseFormat, timeoutMs } = params;
-  const client = new Mistral({ apiKey, serverURL: toVoxtralSdkServerUrl(baseUrl) });
+  const client = new Mistral({ apiKey, serverURL: toMistralSdkServerUrl(baseUrl) });
   try {
     const response = await client.audio.speech.complete(
       {
@@ -357,13 +358,13 @@ async function voxtralTTS(params: {
       let detail: string | undefined;
       try {
         detail =
-          formatVoxtralErrorPayload(JSON.parse(err.body)) ??
+          formatMistralErrorPayload(JSON.parse(err.body)) ??
           truncateErrorDetail(err.body);
       } catch {
         detail = truncateErrorDetail(err.body);
       }
       throw new Error(
-        `Voxtral TTS API error (${err.statusCode})${detail ? `: ${detail}` : ""}`,
+        `Mistral TTS API error (${err.statusCode})${detail ? `: ${detail}` : ""}`,
         { cause: err },
       );
     }
@@ -371,21 +372,21 @@ async function voxtralTTS(params: {
   }
 }
 
-export function buildVoxtralSpeechProvider(): SpeechProviderPlugin {
+export function buildMistralSpeechProvider(): SpeechProviderPlugin {
   return {
-    id: "voxtral",
-    label: "Voxtral",
+    id: "mistral",
+    label: "Mistral",
     autoSelectOrder: 15,
-    models: [DEFAULT_VOXTRAL_TTS_MODEL],
+    models: [DEFAULT_MISTRAL_TTS_MODEL],
     resolveConfig: ({ cfg, rawConfig }: SpeechProviderResolveConfigContext) =>
-      normalizeVoxtralProviderConfig(rawConfig, cfg as OpenClawConfig | undefined),
+      normalizeMistralProviderConfig(rawConfig, cfg as OpenClawConfig | undefined),
     parseDirectiveToken,
     resolveTalkConfig: ({
       cfg,
       baseTtsConfig,
       talkProviderConfig,
     }: SpeechProviderResolveTalkConfigContext) => {
-      const base = normalizeVoxtralProviderConfig(baseTtsConfig, cfg as OpenClawConfig | undefined);
+      const base = normalizeMistralProviderConfig(baseTtsConfig, cfg as OpenClawConfig | undefined);
       return {
         ...base,
         ...(talkProviderConfig.apiKey === undefined
@@ -393,13 +394,13 @@ export function buildVoxtralSpeechProvider(): SpeechProviderPlugin {
           : {
               apiKey: normalizeResolvedSecretInputString({
                 value: talkProviderConfig.apiKey,
-                path: "talk.providers.voxtral.apiKey",
+                path: "talk.providers.mistral.apiKey",
               }),
             }),
         ...(trimToUndefined(talkProviderConfig.baseUrl) == null
           ? {}
           : {
-              baseUrl: normalizeVoxtralTtsBaseUrl(
+              baseUrl: normalizeMistralTtsBaseUrl(
                 trimToUndefined(talkProviderConfig.baseUrl),
               ),
             }),
@@ -421,25 +422,25 @@ export function buildVoxtralSpeechProvider(): SpeechProviderPlugin {
     }),
     isConfigured: ({ cfg, providerConfig }: SpeechProviderConfiguredContext) => {
       const c = cfg as OpenClawConfig | undefined;
-      const config = readVoxtralProviderConfig(providerConfig, c);
+      const config = readMistralProviderConfig(providerConfig, c);
       return (
         Boolean(config.apiKey) ||
         Boolean(trimToUndefined(process.env.MISTRAL_API_KEY)) ||
-        hasConfiguredSecret(findVoxtralModelProviderConfig(c)?.apiKey) ||
+        hasConfiguredSecret(findMistralModelProviderConfig(c)?.apiKey) ||
         resolveMistralCfgAuthKind(c) === "configured"
       );
     },
     synthesizeTelephony: async (req: SpeechTelephonySynthesisRequest) => {
       const cfg = req.cfg as OpenClawConfig | undefined;
-      const config = readVoxtralProviderConfig(req.providerConfig, cfg);
-      const apiKey = await resolveVoxtralApiKey({ cfg, providerConfig: config });
+      const config = readMistralProviderConfig(req.providerConfig, cfg);
+      const apiKey = await resolveMistralApiKey({ cfg, providerConfig: config });
       // Request WAV instead of PCM because:
-      // 1. Voxtral's response_format=pcm returns f32le, but the telephony pipeline expects s16le.
+      // 1. Mistral's response_format=pcm returns f32le, but the telephony pipeline expects s16le.
       //    Feeding f32le directly caused completely distorted inbound greeting audio.
-      // 2. The WAV header is self-describing, so decodeVoxtralWavToS16le can read the actual
+      // 2. The WAV header is self-describing, so decodeMistralWavToS16le can read the actual
       //    sample rate and bit depth rather than hardcoding assumptions, and handles stereo→mono
       //    mixing. We do the f32le→s16le conversion ourselves to avoid a second lossy step.
-      const wavBuffer = await voxtralTTS({
+      const wavBuffer = await mistralTTS({
         text: req.text,
         apiKey,
         baseUrl: config.baseUrl,
@@ -448,16 +449,16 @@ export function buildVoxtralSpeechProvider(): SpeechProviderPlugin {
         responseFormat: "wav",
         timeoutMs: req.timeoutMs,
       });
-      const { audioBuffer, sampleRate } = decodeVoxtralWavToS16le(wavBuffer);
+      const { audioBuffer, sampleRate } = decodeMistralWavToS16le(wavBuffer);
       return { audioBuffer, outputFormat: "pcm", sampleRate };
     },
     synthesize: async (req: SpeechSynthesisRequest) => {
       const cfg = req.cfg as OpenClawConfig | undefined;
-      const config = readVoxtralProviderConfig(req.providerConfig, cfg);
-      const overrides = readVoxtralOverrides(req.providerOverrides);
-      const apiKey = await resolveVoxtralApiKey({ cfg, providerConfig: config });
+      const config = readMistralProviderConfig(req.providerConfig, cfg);
+      const overrides = readMistralOverrides(req.providerOverrides);
+      const apiKey = await resolveMistralApiKey({ cfg, providerConfig: config });
       const responseFormat = req.target === "voice-note" ? "opus" : "mp3";
-      const audioBuffer = await voxtralTTS({
+      const audioBuffer = await mistralTTS({
         text: req.text,
         apiKey,
         baseUrl: config.baseUrl,

@@ -1,22 +1,22 @@
 import { describe, it, expect } from "vitest";
-import { decodeVoxtralWavToS16le } from "../src/speech-provider.js";
-import { buildVoxtralSpeechProvider } from "../src/speech-provider.js";
-import { buildVoxtralTranscriptionProvider } from "../src/transcription-provider.js";
+import { decodeMistralWavToS16le } from "../src/speech-provider.js";
+import { buildMistralSpeechProvider } from "../src/speech-provider.js";
+import { buildMistralTranscriptionProvider } from "../src/transcription-provider.js";
 
-describe("buildVoxtralSpeechProvider", () => {
+describe("buildMistralSpeechProvider", () => {
   it("has correct provider id and label", () => {
-    const provider = buildVoxtralSpeechProvider();
-    expect(provider.id).toBe("voxtral");
-    expect(provider.label).toBe("Voxtral");
+    const provider = buildMistralSpeechProvider();
+    expect(provider.id).toBe("mistral");
+    expect(provider.label).toBe("Mistral");
   });
 
   it("lists the default TTS model", () => {
-    const provider = buildVoxtralSpeechProvider();
+    const provider = buildMistralSpeechProvider();
     expect(provider.models).toContain("voxtral-mini-tts-2603");
   });
 
   it("reports not configured when no API key is set", () => {
-    const provider = buildVoxtralSpeechProvider();
+    const provider = buildMistralSpeechProvider();
     const configured = provider.isConfigured({
       cfg: {},
       providerConfig: {},
@@ -26,7 +26,7 @@ describe("buildVoxtralSpeechProvider", () => {
   });
 
   it("reports configured when providerConfig has apiKey", () => {
-    const provider = buildVoxtralSpeechProvider();
+    const provider = buildMistralSpeechProvider();
     const configured = provider.isConfigured({
       cfg: {},
       providerConfig: { apiKey: "test-key" },
@@ -36,7 +36,7 @@ describe("buildVoxtralSpeechProvider", () => {
   });
 
   it("resolves config with defaults", () => {
-    const provider = buildVoxtralSpeechProvider();
+    const provider = buildMistralSpeechProvider();
     const config = provider.resolveConfig?.({
       cfg: {} as never,
       rawConfig: {},
@@ -47,10 +47,10 @@ describe("buildVoxtralSpeechProvider", () => {
     expect(config?.baseUrl).toBe("https://api.mistral.ai/v1");
   });
 
-  it("parses voxtral_voice directive token", () => {
-    const provider = buildVoxtralSpeechProvider();
+  it("parses mistral_voice directive token", () => {
+    const provider = buildMistralSpeechProvider();
     const result = provider.parseDirectiveToken?.({
-      key: "voxtral_voice",
+      key: "mistral_voice",
       value: "nova",
       policy: {
         enabled: true,
@@ -67,10 +67,10 @@ describe("buildVoxtralSpeechProvider", () => {
     expect(result?.overrides?.voice).toBe("nova");
   });
 
-  it("parses voxtral_model directive token", () => {
-    const provider = buildVoxtralSpeechProvider();
+  it("parses mistral_model directive token", () => {
+    const provider = buildMistralSpeechProvider();
     const result = provider.parseDirectiveToken?.({
-      key: "voxtral_model",
+      key: "mistral_model",
       value: "voxtral-large-tts",
       policy: {
         enabled: true,
@@ -88,7 +88,7 @@ describe("buildVoxtralSpeechProvider", () => {
   });
 
   it("does not handle unknown directive tokens", () => {
-    const provider = buildVoxtralSpeechProvider();
+    const provider = buildMistralSpeechProvider();
     const result = provider.parseDirectiveToken?.({
       key: "unknown_key",
       value: "value",
@@ -107,20 +107,15 @@ describe("buildVoxtralSpeechProvider", () => {
   });
 });
 
-describe("buildVoxtralTranscriptionProvider", () => {
+describe("buildMistralTranscriptionProvider", () => {
   it("has correct provider id and label", () => {
-    const provider = buildVoxtralTranscriptionProvider();
-    expect(provider.id).toBe("voxtral");
-    expect(provider.label).toBe("Voxtral STT");
-  });
-
-  it("includes voxtral-stt alias", () => {
-    const provider = buildVoxtralTranscriptionProvider();
-    expect(provider.aliases).toContain("voxtral-stt");
+    const provider = buildMistralTranscriptionProvider();
+    expect(provider.id).toBe("mistral");
+    expect(provider.label).toBe("Mistral STT");
   });
 
   it("reports not configured when no API key is set", () => {
-    const provider = buildVoxtralTranscriptionProvider();
+    const provider = buildMistralTranscriptionProvider();
     const configured = provider.isConfigured({
       cfg: {},
       providerConfig: {},
@@ -129,7 +124,7 @@ describe("buildVoxtralTranscriptionProvider", () => {
   });
 
   it("reports configured when providerConfig has apiKey", () => {
-    const provider = buildVoxtralTranscriptionProvider();
+    const provider = buildMistralTranscriptionProvider();
     const configured = provider.isConfigured({
       cfg: {},
       providerConfig: { apiKey: "test-key" },
@@ -138,7 +133,7 @@ describe("buildVoxtralTranscriptionProvider", () => {
   });
 
   it("resolves config with defaults", () => {
-    const provider = buildVoxtralTranscriptionProvider();
+    const provider = buildMistralTranscriptionProvider();
     const config = provider.resolveConfig?.({
       cfg: {} as never,
       rawConfig: {},
@@ -149,7 +144,7 @@ describe("buildVoxtralTranscriptionProvider", () => {
   });
 
   it("creates a session object synchronously", () => {
-    const provider = buildVoxtralTranscriptionProvider();
+    const provider = buildMistralTranscriptionProvider();
     const session = provider.createSession({
       providerConfig: { apiKey: "test-key" },
     });
@@ -161,7 +156,7 @@ describe("buildVoxtralTranscriptionProvider", () => {
   });
 
   it("session starts disconnected", () => {
-    const provider = buildVoxtralTranscriptionProvider();
+    const provider = buildMistralTranscriptionProvider();
     const session = provider.createSession({
       providerConfig: { apiKey: "test-key" },
     });
@@ -169,17 +164,16 @@ describe("buildVoxtralTranscriptionProvider", () => {
   });
 
   it("session disconnects after close", () => {
-    const provider = buildVoxtralTranscriptionProvider();
+    const provider = buildMistralTranscriptionProvider();
     const session = provider.createSession({
       providerConfig: { apiKey: "test-key" },
     });
-    // Simulate connected state by directly testing close behavior
     session.close();
     expect(session.isConnected()).toBe(false);
   });
 });
 
-describe("decodeVoxtralWavToS16le", () => {
+describe("decodeMistralWavToS16le", () => {
   function buildWavBuffer(params: {
     audioFormat: number;
     numChannels: number;
@@ -218,7 +212,7 @@ describe("decodeVoxtralWavToS16le", () => {
       bitsPerSample: 16,
       pcmData: samples,
     });
-    const { audioBuffer, sampleRate } = decodeVoxtralWavToS16le(wav);
+    const { audioBuffer, sampleRate } = decodeMistralWavToS16le(wav);
     expect(sampleRate).toBe(24000);
     expect(audioBuffer.readInt16LE(0)).toBe(1000);
     expect(audioBuffer.readInt16LE(2)).toBe(-1000);
@@ -227,9 +221,9 @@ describe("decodeVoxtralWavToS16le", () => {
   it("mixes stereo s16le to mono", () => {
     const samples = Buffer.alloc(8);
     samples.writeInt16LE(2000, 0); // L ch frame 0
-    samples.writeInt16LE(0, 2); // R ch frame 0  → mono = 1000
+    samples.writeInt16LE(0, 2);    // R ch frame 0  → mono = 1000
     samples.writeInt16LE(-2000, 4); // L ch frame 1
-    samples.writeInt16LE(0, 6); // R ch frame 1  → mono = -1000
+    samples.writeInt16LE(0, 6);    // R ch frame 1  → mono = -1000
     const wav = buildWavBuffer({
       audioFormat: 1,
       numChannels: 2,
@@ -237,7 +231,7 @@ describe("decodeVoxtralWavToS16le", () => {
       bitsPerSample: 16,
       pcmData: samples,
     });
-    const { audioBuffer, sampleRate } = decodeVoxtralWavToS16le(wav);
+    const { audioBuffer, sampleRate } = decodeMistralWavToS16le(wav);
     expect(sampleRate).toBe(44100);
     expect(audioBuffer.length).toBe(4); // 2 mono frames
     expect(audioBuffer.readInt16LE(0)).toBe(1000);
@@ -246,7 +240,7 @@ describe("decodeVoxtralWavToS16le", () => {
 
   it("converts mono f32le to s16le", () => {
     const samples = Buffer.alloc(8);
-    samples.writeFloatLE(0.5, 0); // frame 0 → ~16383
+    samples.writeFloatLE(0.5, 0);  // frame 0 → ~16383
     samples.writeFloatLE(-0.5, 4); // frame 1 → ~-16383
     const wav = buildWavBuffer({
       audioFormat: 3,
@@ -255,7 +249,7 @@ describe("decodeVoxtralWavToS16le", () => {
       bitsPerSample: 32,
       pcmData: samples,
     });
-    const { audioBuffer, sampleRate } = decodeVoxtralWavToS16le(wav);
+    const { audioBuffer, sampleRate } = decodeMistralWavToS16le(wav);
     expect(sampleRate).toBe(22050);
     expect(audioBuffer.length).toBe(4);
     expect(audioBuffer.readInt16LE(0)).toBeGreaterThan(16000);
@@ -264,6 +258,6 @@ describe("decodeVoxtralWavToS16le", () => {
 
   it("throws on invalid RIFF header", () => {
     const bad = Buffer.from("NOTAWAFILE0000000000", "ascii");
-    expect(() => decodeVoxtralWavToS16le(bad)).toThrow();
+    expect(() => decodeMistralWavToS16le(bad)).toThrow();
   });
 });

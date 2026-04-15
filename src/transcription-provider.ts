@@ -12,10 +12,10 @@ import type {
 } from "openclaw/plugin-sdk/realtime-transcription";
 import { asObject, trimToUndefined } from "openclaw/plugin-sdk/speech";
 
-const DEFAULT_VOXTRAL_STT_MODEL = "voxtral-mini-stt-2603";
+const DEFAULT_MISTRAL_STT_MODEL = "voxtral-mini-stt-2603";
 const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
 
-type VoxtralSttProviderConfig = {
+type MistralSttProviderConfig = {
   apiKey?: string;
   baseUrl: string;
   model: string;
@@ -30,12 +30,12 @@ function hasConfiguredSecret(value: unknown): boolean {
   return (typeof value === "string" && value.trim().length > 0) || asObject(value) != null;
 }
 
-function normalizeVoxtralSttBaseUrl(baseUrl?: string): string {
+function normalizeMistralSttBaseUrl(baseUrl?: string): string {
   const trimmed = baseUrl?.trim();
   return trimmed ? trimmed.replace(/\/+$/, "") : MISTRAL_BASE_URL;
 }
 
-function findVoxtralModelProviderConfig(
+function findMistralModelProviderConfig(
   cfg: OpenClawConfig | undefined,
 ): Record<string, unknown> | undefined {
   const providers = asObject(cfg?.models?.providers);
@@ -43,7 +43,7 @@ function findVoxtralModelProviderConfig(
     return undefined;
   }
   for (const [providerId, providerConfig] of Object.entries(providers)) {
-    if (normalizeProviderId(providerId) === "voxtral") {
+    if (normalizeProviderId(providerId) === "mistral") {
       return asObject(providerConfig);
     }
   }
@@ -65,7 +65,7 @@ function resolveMistralCfgAuthKind(
   if (
     profiles &&
     Object.values(profiles).some(
-      (profile) => normalizeProviderId(asObject(profile as object)?.provider) === "mistral",
+      (profile) => normalizeProviderId(asObject(profile)?.provider) === "mistral",
     )
   ) {
     return "configured";
@@ -73,36 +73,36 @@ function resolveMistralCfgAuthKind(
   return "none";
 }
 
-function normalizeVoxtralSttProviderConfig(
+function normalizeMistralSttProviderConfig(
   rawConfig: Record<string, unknown>,
   cfg: OpenClawConfig | undefined,
-): VoxtralSttProviderConfig {
+): MistralSttProviderConfig {
   const providers = asObject(rawConfig.providers);
-  const raw = asObject(providers?.voxtral) ?? asObject(rawConfig.voxtral);
-  const modelProvider = findVoxtralModelProviderConfig(cfg);
+  const raw = asObject(providers?.mistral) ?? asObject(rawConfig.mistral);
+  const modelProvider = findMistralModelProviderConfig(cfg);
   return {
     apiKey: normalizeResolvedSecretInputString({
       value: raw?.apiKey,
-      path: "realtimeTranscription.providers.voxtral.apiKey",
+      path: "realtimeTranscription.providers.mistral.apiKey",
     }),
-    baseUrl: normalizeVoxtralSttBaseUrl(
+    baseUrl: normalizeMistralSttBaseUrl(
       trimToUndefined(raw?.baseUrl) ??
-        trimToUndefined(process.env.VOXTRAL_STT_BASE_URL) ??
+        trimToUndefined(process.env.MISTRAL_STT_BASE_URL) ??
         trimToUndefined(modelProvider?.baseUrl),
     ),
-    model: trimToUndefined(raw?.model) ?? DEFAULT_VOXTRAL_STT_MODEL,
+    model: trimToUndefined(raw?.model) ?? DEFAULT_MISTRAL_STT_MODEL,
     language: trimToUndefined(raw?.language),
   };
 }
 
-function readVoxtralSttProviderConfig(
+function readMistralSttProviderConfig(
   config: RealtimeTranscriptionProviderConfig,
   cfg?: OpenClawConfig,
-): VoxtralSttProviderConfig {
-  const normalized = normalizeVoxtralSttProviderConfig({}, cfg);
+): MistralSttProviderConfig {
+  const normalized = normalizeMistralSttProviderConfig({}, cfg);
   return {
     apiKey: trimToUndefined(config.apiKey) ?? normalized.apiKey,
-    baseUrl: normalizeVoxtralSttBaseUrl(
+    baseUrl: normalizeMistralSttBaseUrl(
       trimToUndefined(config.baseUrl) ?? normalized.baseUrl,
     ),
     model: trimToUndefined(config.model) ?? normalized.model,
@@ -110,15 +110,15 @@ function readVoxtralSttProviderConfig(
   };
 }
 
-function toVoxtralSdkServerUrl(baseUrl: string): string {
+function toMistralSdkServerUrl(baseUrl: string): string {
   return baseUrl.replace(/\/v1$/, "");
 }
 
-function createVoxtralTranscriptionSession(
+function createMistralTranscriptionSession(
   providerConfig: RealtimeTranscriptionProviderConfig,
   req: RealtimeTranscriptionSessionCreateRequest,
 ): RealtimeTranscriptionSession {
-  const config = readVoxtralSttProviderConfig(providerConfig);
+  const config = readMistralSttProviderConfig(providerConfig);
   let _client: Mistral | undefined;
   let isConnected = false;
   let isClosed = false;
@@ -132,7 +132,7 @@ function createVoxtralTranscriptionSession(
           const auth = await resolveApiKeyForProvider({ provider: "mistral" });
           apiKey = requireApiKey(auth, "mistral");
         }
-        _client = new Mistral({ apiKey, serverURL: toVoxtralSdkServerUrl(config.baseUrl) });
+        _client = new Mistral({ apiKey, serverURL: toMistralSdkServerUrl(config.baseUrl) });
         isConnected = true;
         isClosed = false;
       } catch (error) {
@@ -146,7 +146,7 @@ function createVoxtralTranscriptionSession(
       if (!isConnected || isClosed) {
         throw new Error("Connection not established or already closed");
       }
-      // Send audio data to Voxtral STT service via the Mistral SDK.
+      // Send audio data to Mistral STT service via the Mistral SDK.
       // The Mistral transcription API currently supports file uploads rather than
       // streaming audio chunks. Real-time streaming support is pending Mistral's
       // WebSocket-based STT endpoint becoming generally available.
@@ -161,25 +161,24 @@ function createVoxtralTranscriptionSession(
   };
 }
 
-export function buildVoxtralTranscriptionProvider(): RealtimeTranscriptionProviderPlugin {
+export function buildMistralTranscriptionProvider(): RealtimeTranscriptionProviderPlugin {
   return {
-    id: "voxtral",
-    label: "Voxtral STT",
-    aliases: ["voxtral-stt"],
+    id: "mistral",
+    label: "Mistral STT",
     autoSelectOrder: 15,
     resolveConfig: ({ cfg, rawConfig }: RealtimeTranscriptionProviderResolveConfigContext) =>
-      normalizeVoxtralSttProviderConfig(rawConfig, cfg as OpenClawConfig | undefined),
+      normalizeMistralSttProviderConfig(rawConfig, cfg as OpenClawConfig | undefined),
     isConfigured: ({ cfg, providerConfig }: RealtimeTranscriptionProviderConfiguredContext) => {
       const c = cfg as OpenClawConfig | undefined;
-      const config = readVoxtralSttProviderConfig(providerConfig, c);
+      const config = readMistralSttProviderConfig(providerConfig, c);
       return (
         Boolean(config.apiKey) ||
         Boolean(trimToUndefined(process.env.MISTRAL_API_KEY)) ||
-        hasConfiguredSecret(findVoxtralModelProviderConfig(c)?.apiKey) ||
+        hasConfiguredSecret(findMistralModelProviderConfig(c)?.apiKey) ||
         resolveMistralCfgAuthKind(c) === "configured"
       );
     },
     createSession: (req: RealtimeTranscriptionSessionCreateRequest) =>
-      createVoxtralTranscriptionSession(req.providerConfig, req),
+      createMistralTranscriptionSession(req.providerConfig, req),
   };
 }

@@ -3,8 +3,8 @@
   "name": "Voxtral Speech",
   "description": "Voxtral TTS and STT integration plugin",
   "contracts": {
-    "speechProviders": ["mistral"],
-    "realtimeTranscriptionProviders": ["mistral"]
+    "speechProviders": ["voxtral"],
+    "realtimeTranscriptionProviders": ["voxtral"]
   },
   "providerAuthEnvVars": {
     "voxtral": ["MISTRAL_API_KEY"]

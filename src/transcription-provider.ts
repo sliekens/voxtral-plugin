@@ -78,12 +78,12 @@ function normalizeMistralSttProviderConfig(
   cfg: OpenClawConfig | undefined,
 ): MistralSttProviderConfig {
   const providers = asObject(rawConfig.providers);
-  const raw = asObject(providers?.mistral) ?? asObject(rawConfig.mistral);
+  const raw = asObject(providers?.voxtral) ?? asObject(rawConfig.voxtral);
   const modelProvider = findMistralModelProviderConfig(cfg);
   return {
     apiKey: normalizeResolvedSecretInputString({
       value: raw?.apiKey,
-      path: "realtimeTranscription.providers.mistral.apiKey",
+      path: "realtimeTranscription.providers.voxtral.apiKey",
     }),
     baseUrl: normalizeMistralSttBaseUrl(
       trimToUndefined(raw?.baseUrl) ??
@@ -163,8 +163,8 @@ function createMistralTranscriptionSession(
 
 export function buildMistralTranscriptionProvider(): RealtimeTranscriptionProviderPlugin {
   return {
-    id: "mistral",
-    label: "Mistral STT",
+    id: "voxtral",
+    label: "Voxtral STT",
     autoSelectOrder: 15,
     resolveConfig: ({ cfg, rawConfig }: RealtimeTranscriptionProviderResolveConfigContext) =>
       normalizeMistralSttProviderConfig(rawConfig, cfg as OpenClawConfig | undefined),

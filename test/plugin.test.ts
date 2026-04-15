@@ -6,8 +6,8 @@ import { buildMistralTranscriptionProvider } from "../src/transcription-provider
 describe("buildMistralSpeechProvider", () => {
   it("has correct provider id and label", () => {
     const provider = buildMistralSpeechProvider();
-    expect(provider.id).toBe("mistral");
-    expect(provider.label).toBe("Mistral");
+    expect(provider.id).toBe("voxtral");
+    expect(provider.label).toBe("Voxtral");
   });
 
   it("lists the default TTS model", () => {
@@ -47,10 +47,10 @@ describe("buildMistralSpeechProvider", () => {
     expect(config?.baseUrl).toBe("https://api.mistral.ai/v1");
   });
 
-  it("parses mistral_voice directive token", () => {
+  it("parses voxtral_voice directive token", () => {
     const provider = buildMistralSpeechProvider();
     const result = provider.parseDirectiveToken?.({
-      key: "mistral_voice",
+      key: "voxtral_voice",
       value: "nova",
       policy: {
         enabled: true,
@@ -67,10 +67,10 @@ describe("buildMistralSpeechProvider", () => {
     expect(result?.overrides?.voice).toBe("nova");
   });
 
-  it("parses mistral_model directive token", () => {
+  it("parses voxtral_model directive token", () => {
     const provider = buildMistralSpeechProvider();
     const result = provider.parseDirectiveToken?.({
-      key: "mistral_model",
+      key: "voxtral_model",
       value: "voxtral-large-tts",
       policy: {
         enabled: true,
@@ -110,8 +110,8 @@ describe("buildMistralSpeechProvider", () => {
 describe("buildMistralTranscriptionProvider", () => {
   it("has correct provider id and label", () => {
     const provider = buildMistralTranscriptionProvider();
-    expect(provider.id).toBe("mistral");
-    expect(provider.label).toBe("Mistral STT");
+    expect(provider.id).toBe("voxtral");
+    expect(provider.label).toBe("Voxtral STT");
   });
 
   it("reports not configured when no API key is set", () => {

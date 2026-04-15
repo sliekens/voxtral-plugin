@@ -91,12 +91,12 @@ function normalizeMistralProviderConfig(
   cfg: OpenClawConfig | undefined,
 ): MistralTtsProviderConfig {
   const providers = asObject(rawConfig.providers);
-  const raw = asObject(providers?.mistral) ?? asObject(rawConfig.mistral);
+  const raw = asObject(providers?.voxtral) ?? asObject(rawConfig.voxtral);
   const modelProvider = findMistralModelProviderConfig(cfg);
   return {
     apiKey: normalizeResolvedSecretInputString({
       value: raw?.apiKey,
-      path: "messages.tts.providers.mistral.apiKey",
+      path: "messages.tts.providers.voxtral.apiKey",
     }),
     baseUrl: normalizeMistralTtsBaseUrl(
       trimToUndefined(raw?.baseUrl) ??
@@ -137,25 +137,25 @@ function readMistralOverrides(
 
 function parseDirectiveToken(ctx: SpeechDirectiveTokenParseContext) {
   switch (ctx.key) {
-    case "mistralvoice":
-    case "mistralvoiceid":
-    case "mistral_voice":
-    case "mistral_voice_id":
+    case "voxtralvoice":
+    case "voxtralvoiceid":
+    case "voxtral_voice":
+    case "voxtral_voice_id":
       if (!ctx.policy.allowVoice) {
         return { handled: true };
       }
       if (!ctx.value.trim()) {
-        return { handled: true, warnings: [`invalid Mistral voice "${ctx.value}"`] };
+        return { handled: true, warnings: [`invalid Voxtral voice "${ctx.value}"`] };
       }
       return { handled: true, overrides: { voice: ctx.value.trim() } };
-    case "mistralmodel":
-    case "mistralmodelid":
-    case "mistral_model":
+    case "voxtralmodel":
+    case "voxtralmodelid":
+    case "voxtral_model":
       if (!ctx.policy.allowModelId) {
         return { handled: true };
       }
       if (!ctx.value.trim()) {
-        return { handled: true, warnings: [`invalid Mistral model "${ctx.value}"`] };
+        return { handled: true, warnings: [`invalid Voxtral model "${ctx.value}"`] };
       }
       return { handled: true, overrides: { model: ctx.value.trim() } };
     default:
@@ -374,8 +374,8 @@ async function mistralTTS(params: {
 
 export function buildMistralSpeechProvider(): SpeechProviderPlugin {
   return {
-    id: "mistral",
-    label: "Mistral",
+    id: "voxtral",
+    label: "Voxtral",
     autoSelectOrder: 15,
     models: [DEFAULT_MISTRAL_TTS_MODEL],
     resolveConfig: ({ cfg, rawConfig }: SpeechProviderResolveConfigContext) =>
@@ -394,7 +394,7 @@ export function buildMistralSpeechProvider(): SpeechProviderPlugin {
           : {
               apiKey: normalizeResolvedSecretInputString({
                 value: talkProviderConfig.apiKey,
-                path: "talk.providers.mistral.apiKey",
+                path: "talk.providers.voxtral.apiKey",
               }),
             }),
         ...(trimToUndefined(talkProviderConfig.baseUrl) == null

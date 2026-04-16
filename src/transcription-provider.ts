@@ -131,6 +131,7 @@ function createMistralTranscriptionSession(
   let _isConnected = false;
   let _isClosed = false;
   let _speechStartFired = false;
+  const _audioQueue: Buffer[] = [];
 
   return {
     connect: async () => {
@@ -152,6 +153,11 @@ function createMistralTranscriptionSession(
 
         _isConnected = true;
         _isClosed = false;
+
+        // Flush any audio that arrived during the handshake
+        while (_audioQueue.length > 0 && !_isClosed) {
+          void _connection.sendAudio(_audioQueue.shift()!);
+        }
 
         void (async () => {
           try {
@@ -198,8 +204,13 @@ function createMistralTranscriptionSession(
     },
 
     sendAudio: (audio: Buffer) => {
-      if (!_isConnected || _isClosed || !_connection) {
-        throw new Error("Connection not established or already closed");
+      if (_isClosed) {
+        throw new Error("Connection is closed");
+      }
+      if (!_isConnected || !_connection) {
+        // Still connecting — queue for flush after handshake
+        _audioQueue.push(audio);
+        return;
       }
       void _connection.sendAudio(audio);
     },

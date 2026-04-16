@@ -7,7 +7,7 @@ export default definePluginEntry({
   name: "Voxtral Speech",
   description: "Voxtral TTS and STT integration plugin",
   register(api) {
-    api.registerSpeechProvider(buildMistralSpeechProvider());
-    api.registerRealtimeTranscriptionProvider(buildMistralTranscriptionProvider());
+    api.registerSpeechProvider(buildMistralSpeechProvider(api));
+    api.registerRealtimeTranscriptionProvider(buildMistralTranscriptionProvider(api));
   },
 });

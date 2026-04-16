@@ -1,5 +1,6 @@
 import { Mistral } from "@mistralai/mistralai";
 import { requireApiKey, resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth-runtime";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { normalizeResolvedSecretInputString } from "openclaw/plugin-sdk/secret-input";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
 import type {
@@ -372,7 +373,7 @@ async function mistralTTS(params: {
   }
 }
 
-export function buildMistralSpeechProvider(): SpeechProviderPlugin {
+export function buildMistralSpeechProvider(api?: OpenClawPluginApi): SpeechProviderPlugin {
   return {
     id: "voxtral",
     label: "Voxtral",
@@ -431,48 +432,58 @@ export function buildMistralSpeechProvider(): SpeechProviderPlugin {
       );
     },
     synthesizeTelephony: async (req: SpeechTelephonySynthesisRequest) => {
-      const cfg = req.cfg as OpenClawConfig | undefined;
-      const config = readMistralProviderConfig(req.providerConfig, cfg);
-      const apiKey = await resolveMistralApiKey({ cfg, providerConfig: config });
-      // Request WAV instead of PCM because:
-      // 1. Mistral's response_format=pcm returns f32le, but the telephony pipeline expects s16le.
-      //    Feeding f32le directly caused completely distorted inbound greeting audio.
-      // 2. The WAV header is self-describing, so decodeMistralWavToS16le can read the actual
-      //    sample rate and bit depth rather than hardcoding assumptions, and handles stereo→mono
-      //    mixing. We do the f32le→s16le conversion ourselves to avoid a second lossy step.
-      const wavBuffer = await mistralTTS({
-        text: req.text,
-        apiKey,
-        baseUrl: config.baseUrl,
-        model: config.model,
-        voice: config.voice,
-        responseFormat: "wav",
-        timeoutMs: req.timeoutMs,
-      });
-      const { audioBuffer, sampleRate } = decodeMistralWavToS16le(wavBuffer);
-      return { audioBuffer, outputFormat: "pcm", sampleRate };
+      try {
+        const cfg = req.cfg as OpenClawConfig | undefined;
+        const config = readMistralProviderConfig(req.providerConfig, cfg);
+        const apiKey = await resolveMistralApiKey({ cfg, providerConfig: config });
+        // Request WAV instead of PCM because:
+        // 1. Mistral's response_format=pcm returns f32le, but the telephony pipeline expects s16le.
+        //    Feeding f32le directly caused completely distorted inbound greeting audio.
+        // 2. The WAV header is self-describing, so decodeMistralWavToS16le can read the actual
+        //    sample rate and bit depth rather than hardcoding assumptions, and handles stereo→mono
+        //    mixing. We do the f32le→s16le conversion ourselves to avoid a second lossy step.
+        const wavBuffer = await mistralTTS({
+          text: req.text,
+          apiKey,
+          baseUrl: config.baseUrl,
+          model: config.model,
+          voice: config.voice,
+          responseFormat: "wav",
+          timeoutMs: req.timeoutMs,
+        });
+        const { audioBuffer, sampleRate } = decodeMistralWavToS16le(wavBuffer);
+        return { audioBuffer, outputFormat: "pcm", sampleRate };
+      } catch (error) {
+        api?.logger.error(`[voxtral] Telephony TTS failed: ${error}`);
+        throw error;
+      }
     },
     synthesize: async (req: SpeechSynthesisRequest) => {
-      const cfg = req.cfg as OpenClawConfig | undefined;
-      const config = readMistralProviderConfig(req.providerConfig, cfg);
-      const overrides = readMistralOverrides(req.providerOverrides);
-      const apiKey = await resolveMistralApiKey({ cfg, providerConfig: config });
-      const responseFormat = req.target === "voice-note" ? "opus" : "mp3";
-      const audioBuffer = await mistralTTS({
-        text: req.text,
-        apiKey,
-        baseUrl: config.baseUrl,
-        model: overrides.model ?? config.model,
-        voice: overrides.voice ?? config.voice,
-        responseFormat,
-        timeoutMs: req.timeoutMs,
-      });
-      return {
-        audioBuffer,
-        outputFormat: responseFormat,
-        fileExtension: responseFormat === "opus" ? ".opus" : ".mp3",
-        voiceCompatible: req.target === "voice-note",
-      };
+      try {
+        const cfg = req.cfg as OpenClawConfig | undefined;
+        const config = readMistralProviderConfig(req.providerConfig, cfg);
+        const overrides = readMistralOverrides(req.providerOverrides);
+        const apiKey = await resolveMistralApiKey({ cfg, providerConfig: config });
+        const responseFormat = req.target === "voice-note" ? "opus" : "mp3";
+        const audioBuffer = await mistralTTS({
+          text: req.text,
+          apiKey,
+          baseUrl: config.baseUrl,
+          model: overrides.model ?? config.model,
+          voice: overrides.voice ?? config.voice,
+          responseFormat,
+          timeoutMs: req.timeoutMs,
+        });
+        return {
+          audioBuffer,
+          outputFormat: responseFormat,
+          fileExtension: responseFormat === "opus" ? ".opus" : ".mp3",
+          voiceCompatible: req.target === "voice-note",
+        };
+      } catch (error) {
+        api?.logger.error(`[voxtral] TTS failed: ${error}`);
+        throw error;
+      }
     },
   };
 }

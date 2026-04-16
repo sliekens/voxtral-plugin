@@ -1,5 +1,6 @@
 import { Mistral } from "@mistralai/mistralai";
 import { requireApiKey, resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth-runtime";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { normalizeResolvedSecretInputString } from "openclaw/plugin-sdk/secret-input";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
 import type {
@@ -117,6 +118,7 @@ function toMistralSdkServerUrl(baseUrl: string): string {
 function createMistralTranscriptionSession(
   providerConfig: RealtimeTranscriptionProviderConfig,
   req: RealtimeTranscriptionSessionCreateRequest,
+  api: OpenClawPluginApi | undefined,
 ): RealtimeTranscriptionSession {
   const config = readMistralSttProviderConfig(providerConfig);
   let _client: Mistral | undefined;
@@ -136,6 +138,7 @@ function createMistralTranscriptionSession(
         isConnected = true;
         isClosed = false;
       } catch (error) {
+        api?.logger.error(`[voxtral] STT connect failed: ${error}`);
         if (req.onError) {
           req.onError(error instanceof Error ? error : new Error(String(error)));
         }
@@ -161,7 +164,7 @@ function createMistralTranscriptionSession(
   };
 }
 
-export function buildMistralTranscriptionProvider(): RealtimeTranscriptionProviderPlugin {
+export function buildMistralTranscriptionProvider(api?: OpenClawPluginApi): RealtimeTranscriptionProviderPlugin {
   return {
     id: "voxtral",
     label: "Voxtral STT",
@@ -179,6 +182,6 @@ export function buildMistralTranscriptionProvider(): RealtimeTranscriptionProvid
       );
     },
     createSession: (req: RealtimeTranscriptionSessionCreateRequest) =>
-      createMistralTranscriptionSession(req.providerConfig, req),
+      createMistralTranscriptionSession(req.providerConfig, req, api),
   };
 }

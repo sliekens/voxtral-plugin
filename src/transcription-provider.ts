@@ -1,4 +1,3 @@
-import { Mistral } from "@mistralai/mistralai";
 import { requireApiKey, resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth-runtime";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { normalizeResolvedSecretInputString } from "openclaw/plugin-sdk/secret-input";
@@ -12,15 +11,17 @@ import type {
   RealtimeTranscriptionSessionCreateRequest,
 } from "openclaw/plugin-sdk/realtime-transcription";
 import { asObject, trimToUndefined } from "openclaw/plugin-sdk/speech";
+import { RealtimeTranscription, AudioEncoding, type RealtimeConnection } from "@mistralai/mistralai/extra/realtime";
 
-const DEFAULT_MISTRAL_STT_MODEL = "voxtral-mini-stt-2603";
+const DEFAULT_MISTRAL_STT_MODEL = "voxtral-mini-transcribe-realtime-2602";
+const DEFAULT_MISTRAL_STT_SAMPLE_RATE = 16000;
 const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
 
 type MistralSttProviderConfig = {
   apiKey?: string;
   baseUrl: string;
   model: string;
-  language?: string;
+  sampleRate: number;
 };
 
 function normalizeProviderId(value: unknown): string | undefined {
@@ -29,6 +30,11 @@ function normalizeProviderId(value: unknown): string | undefined {
 
 function hasConfiguredSecret(value: unknown): boolean {
   return (typeof value === "string" && value.trim().length > 0) || asObject(value) != null;
+}
+
+function normalizePositiveInt(value: unknown): number | undefined {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
 function normalizeMistralSttBaseUrl(baseUrl?: string): string {
@@ -92,7 +98,7 @@ function normalizeMistralSttProviderConfig(
         trimToUndefined(modelProvider?.baseUrl),
     ),
     model: trimToUndefined(raw?.model) ?? DEFAULT_MISTRAL_STT_MODEL,
-    language: trimToUndefined(raw?.language),
+    sampleRate: normalizePositiveInt(raw?.sampleRate) ?? DEFAULT_MISTRAL_STT_SAMPLE_RATE,
   };
 }
 
@@ -107,7 +113,7 @@ function readMistralSttProviderConfig(
       trimToUndefined(config.baseUrl) ?? normalized.baseUrl,
     ),
     model: trimToUndefined(config.model) ?? normalized.model,
-    language: trimToUndefined(config.language) ?? normalized.language,
+    sampleRate: normalizePositiveInt(config.sampleRate) ?? normalized.sampleRate,
   };
 }
 
@@ -121,46 +127,92 @@ function createMistralTranscriptionSession(
   api: OpenClawPluginApi | undefined,
 ): RealtimeTranscriptionSession {
   const config = readMistralSttProviderConfig(providerConfig);
-  let _client: Mistral | undefined;
-  let isConnected = false;
-  let isClosed = false;
+  let _connection: RealtimeConnection | undefined;
+  let _isConnected = false;
+  let _isClosed = false;
+  let _speechStartFired = false;
 
   return {
     connect: async () => {
       try {
-        // Resolve API key at connect time since this is the async phase
         let apiKey = config.apiKey ?? trimToUndefined(process.env.MISTRAL_API_KEY);
         if (!apiKey) {
           const auth = await resolveApiKeyForProvider({ provider: "mistral" });
           apiKey = requireApiKey(auth, "mistral");
         }
-        _client = new Mistral({ apiKey, serverURL: toMistralSdkServerUrl(config.baseUrl) });
-        isConnected = true;
-        isClosed = false;
+
+        const rtClient = new RealtimeTranscription({
+          apiKey,
+          serverURL: toMistralSdkServerUrl(config.baseUrl),
+        });
+
+        _connection = await rtClient.connect(config.model, {
+          audioFormat: { encoding: AudioEncoding.PcmS16le, sampleRate: config.sampleRate },
+        });
+
+        _isConnected = true;
+        _isClosed = false;
+
+        void (async () => {
+          try {
+            for await (const event of _connection!) {
+              if (_isClosed) break;
+
+              if ("raw" in event) {
+                // unknown/unparseable event — skip
+                continue;
+              }
+
+              if (event.type === "transcription.text.delta") {
+                if (!_speechStartFired) {
+                  _speechStartFired = true;
+                  req.onSpeechStart?.();
+                }
+                if (event.text) req.onPartial?.(event.text);
+              } else if (event.type === "transcription.done") {
+                if (event.text) req.onTranscript?.(event.text);
+                _speechStartFired = false;
+              } else if ("error" in event && event.error != null) {
+                const detail = event.error as { message?: unknown };
+                const msg =
+                  typeof detail.message === "string"
+                    ? detail.message
+                    : JSON.stringify(detail.message);
+                req.onError?.(new Error(msg));
+              }
+            }
+          } catch (err) {
+            if (!_isClosed) {
+              api?.logger.error(`[voxtral] STT event loop error: ${err}`);
+              req.onError?.(err instanceof Error ? err : new Error(String(err)));
+            }
+          } finally {
+            _isConnected = false;
+          }
+        })();
       } catch (error) {
         api?.logger.error(`[voxtral] STT connect failed: ${error}`);
-        if (req.onError) {
-          req.onError(error instanceof Error ? error : new Error(String(error)));
-        }
+        req.onError?.(error instanceof Error ? error : new Error(String(error)));
         throw error;
       }
     },
+
     sendAudio: (audio: Buffer) => {
-      if (!isConnected || isClosed) {
+      if (!_isConnected || _isClosed || !_connection) {
         throw new Error("Connection not established or already closed");
       }
-      // Send audio data to Mistral STT service via the Mistral SDK.
-      // The Mistral transcription API currently supports file uploads rather than
-      // streaming audio chunks. Real-time streaming support is pending Mistral's
-      // WebSocket-based STT endpoint becoming generally available.
-      void _client; // suppress unused variable warning until streaming is wired
-      void audio;
+      void _connection.sendAudio(audio);
     },
+
     close: () => {
-      isClosed = true;
-      isConnected = false;
+      _isClosed = true;
+      _isConnected = false;
+      const conn = _connection;
+      _connection = undefined;
+      if (conn) void conn.close();
     },
-    isConnected: () => isConnected && !isClosed,
+
+    isConnected: () => _isConnected && !_isClosed,
   };
 }
 

@@ -1,3 +1,14 @@
+/**
+ * Mistral Realtime Transcription Provider
+ *
+ * Uses the Mistral Realtime Transcription API for streaming speech-to-text with:
+ * - PCM S16LE audio (converted from mu-law on the fly for telephony sources)
+ * - Client-side silence detection for turn segmentation (Mistral has no server VAD)
+ * - Partial transcript accumulation for real-time UI updates
+ *
+ * @see https://docs.mistral.ai/capabilities/audio/speech_to_text/realtime_transcription
+ */
+
 import { requireApiKey, resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth-runtime";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { normalizeResolvedSecretInputString } from "openclaw/plugin-sdk/secret-input";
@@ -11,18 +22,34 @@ import type {
   RealtimeTranscriptionSessionCreateRequest,
 } from "openclaw/plugin-sdk/realtime-transcription";
 import { asObject, trimToUndefined } from "openclaw/plugin-sdk/speech";
-import { RealtimeTranscription, AudioEncoding, type RealtimeConnection } from "@mistralai/mistralai/extra/realtime";
+import { RealtimeTranscription, AudioEncoding } from "@mistralai/mistralai/extra/realtime";
+import type { RealtimeConnection } from "@mistralai/mistralai/extra/realtime";
 
 const DEFAULT_MISTRAL_STT_MODEL = "voxtral-mini-transcribe-realtime-2602";
-const DEFAULT_MISTRAL_STT_SAMPLE_RATE = 16000;
+const DEFAULT_MISTRAL_STT_SAMPLE_RATE = 8000;
 const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
+const DEFAULT_SILENCE_DURATION_MS = 800;
+/** Minimum RMS energy to treat a PCM chunk as speech rather than silence/background. */
+const SPEECH_ENERGY_THRESHOLD = 300;
+
+const MAX_RECONNECT_ATTEMPTS = 5;
+const RECONNECT_DELAY_MS = 1000;
+
+// ---------------------------------------------------------------------------
+// Config types
+// ---------------------------------------------------------------------------
 
 type MistralSttProviderConfig = {
   apiKey?: string;
   baseUrl: string;
   model: string;
   sampleRate: number;
+  silenceDurationMs: number;
 };
+
+// ---------------------------------------------------------------------------
+// Config normalization
+// ---------------------------------------------------------------------------
 
 function normalizeProviderId(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim().toLowerCase() : undefined;
@@ -37,18 +64,25 @@ function normalizePositiveInt(value: unknown): number | undefined {
   return Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
+function normalizePositiveNumber(value: unknown): number | undefined {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
 function normalizeMistralSttBaseUrl(baseUrl?: string): string {
   const trimmed = baseUrl?.trim();
   return trimmed ? trimmed.replace(/\/+$/, "") : MISTRAL_BASE_URL;
+}
+
+function toMistralSdkServerUrl(baseUrl: string): string {
+  return baseUrl.replace(/\/v1$/, "");
 }
 
 function findMistralModelProviderConfig(
   cfg: OpenClawConfig | undefined,
 ): Record<string, unknown> | undefined {
   const providers = asObject(cfg?.models?.providers);
-  if (!providers) {
-    return undefined;
-  }
+  if (!providers) return undefined;
   for (const [providerId, providerConfig] of Object.entries(providers)) {
     if (normalizeProviderId(providerId) === "mistral") {
       return asObject(providerConfig);
@@ -99,6 +133,8 @@ function normalizeMistralSttProviderConfig(
     ),
     model: trimToUndefined(raw?.model) ?? DEFAULT_MISTRAL_STT_MODEL,
     sampleRate: normalizePositiveInt(raw?.sampleRate) ?? DEFAULT_MISTRAL_STT_SAMPLE_RATE,
+    silenceDurationMs:
+      normalizePositiveNumber(raw?.silenceDurationMs) ?? DEFAULT_SILENCE_DURATION_MS,
   };
 }
 
@@ -114,12 +150,55 @@ function readMistralSttProviderConfig(
     ),
     model: trimToUndefined(config.model) ?? normalized.model,
     sampleRate: normalizePositiveInt(config.sampleRate) ?? normalized.sampleRate,
+    silenceDurationMs:
+      normalizePositiveNumber(config.silenceDurationMs) ?? normalized.silenceDurationMs,
   };
 }
 
-function toMistralSdkServerUrl(baseUrl: string): string {
-  return baseUrl.replace(/\/v1$/, "");
+// ---------------------------------------------------------------------------
+// Mu-law → PCM S16LE conversion (Twilio sends mu-law 8kHz)
+// ---------------------------------------------------------------------------
+
+function mulawToLinear(mulaw: number): number {
+  mulaw = ~mulaw & 0xff;
+  const sign = mulaw & 0x80;
+  const exponent = (mulaw >> 4) & 0x07;
+  const mantissa = mulaw & 0x0f;
+  let sample = ((mantissa << 3) + 132) << exponent;
+  sample -= 132;
+  return sign ? -sample : sample;
 }
+
+function mulawToPcm(mulaw: Buffer): Buffer {
+  const pcm = Buffer.alloc(mulaw.length * 2);
+  for (let i = 0; i < mulaw.length; i++) {
+    pcm.writeInt16LE(mulawToLinear(mulaw[i]!), i * 2);
+  }
+  return pcm;
+}
+
+// ---------------------------------------------------------------------------
+// Speech energy detection
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns true when the PCM chunk has RMS energy above the speech threshold.
+ * Mu-law decoded silence is very close to 0; speech is well above the threshold.
+ */
+function hasSpeechEnergy(pcm: Buffer): boolean {
+  const samples = Math.floor(pcm.length / 2);
+  if (samples === 0) return false;
+  let sumSq = 0;
+  for (let i = 0; i < samples; i++) {
+    const s = pcm.readInt16LE(i * 2);
+    sumSq += s * s;
+  }
+  return Math.sqrt(sumSq / samples) >= SPEECH_ENERGY_THRESHOLD;
+}
+
+// ---------------------------------------------------------------------------
+// Session implementation
+// ---------------------------------------------------------------------------
 
 function createMistralTranscriptionSession(
   providerConfig: RealtimeTranscriptionProviderConfig,
@@ -127,75 +206,119 @@ function createMistralTranscriptionSession(
   api: OpenClawPluginApi | undefined,
 ): RealtimeTranscriptionSession {
   const config = readMistralSttProviderConfig(providerConfig);
+
   let _connection: RealtimeConnection | undefined;
   let _isConnected = false;
   let _isClosed = false;
-  let _speechStartFired = false;
-  const _audioQueue: Buffer[] = [];
+  let _speechStarted = false;
+  let _pendingTranscript = "";
+  let _silenceTimer: ReturnType<typeof setTimeout> | null = null;
+  let _reconnectAttempts = 0;
+  let _resolvedApiKey: string | undefined;
+
+  function resetSilenceTimer(): void {
+    if (_silenceTimer !== null) clearTimeout(_silenceTimer);
+    _silenceTimer = setTimeout(() => {
+      _silenceTimer = null;
+      if (_connection && !_connection.isClosed) {
+        void _connection.flushAudio();
+      }
+    }, config.silenceDurationMs);
+  }
+
+  function resetSpeechState(): void {
+    _speechStarted = false;
+    _pendingTranscript = "";
+    if (_silenceTimer !== null) {
+      clearTimeout(_silenceTimer);
+      _silenceTimer = null;
+    }
+  }
+
+  async function doConnect(apiKey: string): Promise<void> {
+    const rtClient = new RealtimeTranscription({
+      apiKey,
+      serverURL: toMistralSdkServerUrl(config.baseUrl),
+    });
+
+    _connection = await rtClient.connect(config.model, {
+      audioFormat: { encoding: AudioEncoding.PcmS16le, sampleRate: config.sampleRate },
+    });
+
+    _isConnected = true;
+
+    void (async () => {
+      try {
+        for await (const event of _connection!) {
+          if (_isClosed) break;
+          if ("raw" in event) continue;
+
+          if (event.type === "transcription.text.delta") {
+            if (!_speechStarted) {
+              _speechStarted = true;
+              req.onSpeechStart?.();
+            }
+            if (event.text) {
+              _pendingTranscript += event.text;
+              req.onPartial?.(_pendingTranscript);
+            }
+          } else if (event.type === "transcription.done") {
+            if (event.text) req.onTranscript?.(event.text);
+            _pendingTranscript = "";
+            _speechStarted = false;
+          } else if ("error" in event && event.error != null) {
+            const detail = event.error as { message?: unknown; code?: unknown };
+            const msg =
+              typeof detail.message === "string"
+                ? detail.message
+                : JSON.stringify(detail.message);
+            const code = detail.code != null ? ` (code: ${detail.code})` : "";
+            req.onError?.(new Error(`Mistral realtime error${code}: ${msg}`));
+          }
+        }
+      } catch (err) {
+        if (!_isClosed) {
+          api?.logger.error(`[voxtral] STT event loop error: ${err}`);
+          req.onError?.(err instanceof Error ? err : new Error(String(err)));
+        }
+      } finally {
+        _isConnected = false;
+        resetSpeechState();
+        if (!_isClosed) void attemptReconnect();
+      }
+    })();
+  }
+
+  async function attemptReconnect(): Promise<void> {
+    if (_isClosed || !_resolvedApiKey) return;
+    if (_reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+      req.onError?.(new Error("Mistral realtime transcription reconnect limit reached"));
+      return;
+    }
+    _reconnectAttempts++;
+    const delay = RECONNECT_DELAY_MS * 2 ** (_reconnectAttempts - 1);
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    if (_isClosed) return;
+    try {
+      await doConnect(_resolvedApiKey);
+    } catch (err) {
+      req.onError?.(err instanceof Error ? err : new Error(String(err)));
+      await attemptReconnect();
+    }
+  }
 
   return {
     connect: async () => {
+      _isClosed = false;
+      _reconnectAttempts = 0;
       try {
         let apiKey = config.apiKey ?? trimToUndefined(process.env.MISTRAL_API_KEY);
         if (!apiKey) {
           const auth = await resolveApiKeyForProvider({ provider: "mistral" });
           apiKey = requireApiKey(auth, "mistral");
         }
-
-        const rtClient = new RealtimeTranscription({
-          apiKey,
-          serverURL: toMistralSdkServerUrl(config.baseUrl),
-        });
-
-        _connection = await rtClient.connect(config.model, {
-          audioFormat: { encoding: AudioEncoding.PcmS16le, sampleRate: config.sampleRate },
-        });
-
-        _isConnected = true;
-        _isClosed = false;
-
-        // Flush any audio that arrived during the handshake
-        while (_audioQueue.length > 0 && !_isClosed) {
-          void _connection.sendAudio(_audioQueue.shift()!);
-        }
-
-        void (async () => {
-          try {
-            for await (const event of _connection!) {
-              if (_isClosed) break;
-
-              if ("raw" in event) {
-                // unknown/unparseable event — skip
-                continue;
-              }
-
-              if (event.type === "transcription.text.delta") {
-                if (!_speechStartFired) {
-                  _speechStartFired = true;
-                  req.onSpeechStart?.();
-                }
-                if (event.text) req.onPartial?.(event.text);
-              } else if (event.type === "transcription.done") {
-                if (event.text) req.onTranscript?.(event.text);
-                _speechStartFired = false;
-              } else if ("error" in event && event.error != null) {
-                const detail = event.error as { message?: unknown };
-                const msg =
-                  typeof detail.message === "string"
-                    ? detail.message
-                    : JSON.stringify(detail.message);
-                req.onError?.(new Error(msg));
-              }
-            }
-          } catch (err) {
-            if (!_isClosed) {
-              api?.logger.error(`[voxtral] STT event loop error: ${err}`);
-              req.onError?.(err instanceof Error ? err : new Error(String(err)));
-            }
-          } finally {
-            _isConnected = false;
-          }
-        })();
+        _resolvedApiKey = apiKey;
+        await doConnect(apiKey);
       } catch (error) {
         api?.logger.error(`[voxtral] STT connect failed: ${error}`);
         req.onError?.(error instanceof Error ? error : new Error(String(error)));
@@ -204,20 +327,24 @@ function createMistralTranscriptionSession(
     },
 
     sendAudio: (audio: Buffer) => {
-      if (_isClosed) {
-        throw new Error("Connection is closed");
+      if (_isClosed || !_isConnected || !_connection || _connection.isClosed) return;
+
+      // Twilio sends mu-law 8kHz; Mistral expects PCM S16LE
+      const pcm = mulawToPcm(audio);
+      void _connection.sendAudio(pcm);
+
+      // Only reset the silence timer on speech-energy chunks.
+      // Twilio streams continuously (including silence between turns),
+      // so resetting on every chunk would prevent the timer from firing.
+      if (hasSpeechEnergy(pcm)) {
+        resetSilenceTimer();
       }
-      if (!_isConnected || !_connection) {
-        // Still connecting — queue for flush after handshake
-        _audioQueue.push(audio);
-        return;
-      }
-      void _connection.sendAudio(audio);
     },
 
     close: () => {
       _isClosed = true;
       _isConnected = false;
+      resetSpeechState();
       const conn = _connection;
       _connection = undefined;
       if (conn) void conn.close();
@@ -226,6 +353,10 @@ function createMistralTranscriptionSession(
     isConnected: () => _isConnected && !_isClosed,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Provider factory
+// ---------------------------------------------------------------------------
 
 export function buildMistralTranscriptionProvider(api?: OpenClawPluginApi): RealtimeTranscriptionProviderPlugin {
   return {

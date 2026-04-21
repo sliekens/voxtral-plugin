@@ -316,7 +316,7 @@ function createMistralTranscriptionSession(
       try {
         let apiKey = config.apiKey ?? trimToUndefined(process.env.MISTRAL_API_KEY);
         if (!apiKey) {
-          const auth = await resolveApiKeyForProvider({ provider: "mistral" });
+          const auth = await resolveApiKeyForProvider({ provider: "mistral", cfg: req.cfg as OpenClawConfig | undefined });
           apiKey = requireApiKey(auth, "mistral");
         }
         _resolvedApiKey = apiKey;

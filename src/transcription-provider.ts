@@ -27,7 +27,8 @@ import type { RealtimeConnection } from "@mistralai/mistralai/extra/realtime";
 
 const DEFAULT_MISTRAL_STT_MODEL = "voxtral-mini-transcribe-realtime-2602";
 const DEFAULT_MISTRAL_API_KEY_PLACEHOLDER = "";
-const DEFAULT_MISTRAL_STT_SAMPLE_RATE = 8000;
+const DEFAULT_MISTRAL_STT_SAMPLE_RATE = 16000;
+const TWILIO_INPUT_SAMPLE_RATE = 8000;
 const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
 const DEFAULT_SILENCE_DURATION_MS = 800;
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
@@ -185,6 +186,34 @@ function mulawToPcm(mulaw: Buffer): Buffer {
     pcm.writeInt16LE(mulawToLinear(mulaw[i]!), i * 2);
   }
   return pcm;
+}
+
+function upsamplePcm16leBy2(pcm8k: Buffer): Buffer {
+  const inputSamples = Math.floor(pcm8k.length / 2);
+  if (inputSamples <= 0) return Buffer.alloc(0);
+  if (inputSamples === 1) {
+    const only = pcm8k.readInt16LE(0);
+    const out = Buffer.alloc(4);
+    out.writeInt16LE(only, 0);
+    out.writeInt16LE(only, 2);
+    return out;
+  }
+
+  const out = Buffer.alloc(inputSamples * 4);
+  let outOffset = 0;
+  for (let i = 0; i < inputSamples - 1; i++) {
+    const current = pcm8k.readInt16LE(i * 2);
+    const next = pcm8k.readInt16LE((i + 1) * 2);
+    out.writeInt16LE(current, outOffset);
+    outOffset += 2;
+    out.writeInt16LE(Math.round((current + next) / 2), outOffset);
+    outOffset += 2;
+  }
+  const last = pcm8k.readInt16LE((inputSamples - 1) * 2);
+  out.writeInt16LE(last, outOffset);
+  outOffset += 2;
+  out.writeInt16LE(last, outOffset);
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -356,14 +385,18 @@ function createMistralTranscriptionSession(
     sendAudio: (audio: Buffer) => {
       if (_isClosed || !_isConnected || !_connection || _connection.isClosed) return;
 
-      // Twilio sends mu-law 8kHz; Mistral expects PCM S16LE
-      const pcm = mulawToPcm(audio);
+      // Twilio sends mu-law 8kHz; decode to PCM S16LE and upsample to 16kHz
+      // before sending to Mistral so the realtime STT frontend gets the sample
+      // rate it expects, even though the source call leg remains narrowband.
+      const pcm8k = mulawToPcm(audio);
+      const pcm =
+        config.sampleRate === TWILIO_INPUT_SAMPLE_RATE ? pcm8k : upsamplePcm16leBy2(pcm8k);
       void _connection.sendAudio(pcm);
 
       // Only reset the silence timer on speech-energy chunks.
       // Twilio streams continuously (including silence between turns),
       // so resetting on every chunk would prevent the timer from firing.
-      if (hasSpeechEnergy(pcm)) {
+      if (hasSpeechEnergy(pcm8k)) {
         resetSilenceTimer();
       }
     },

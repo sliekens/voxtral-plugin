@@ -121,8 +121,10 @@ function normalizeMistralSttProviderConfig(
   rawConfig: Record<string, unknown>,
   cfg: OpenClawConfig | undefined,
 ): MistralSttProviderConfig {
+  const direct = asObject(rawConfig);
   const providers = asObject(rawConfig.providers);
-  const raw = asObject(providers?.voxtral) ?? asObject(rawConfig.voxtral);
+  const nested = asObject(providers?.voxtral) ?? asObject(rawConfig.voxtral);
+  const raw = nested ?? direct;
   const modelProvider = findMistralModelProviderConfig(cfg);
   return {
     apiKey:
@@ -331,11 +333,17 @@ function createMistralTranscriptionSession(
       _isClosed = false;
       _reconnectAttempts = 0;
       try {
-        let apiKey = config.apiKey ?? trimToUndefined(process.env.MISTRAL_API_KEY);
+        const envApiKey = trimToUndefined(process.env.MISTRAL_API_KEY);
+        let apiKey = config.apiKey ?? envApiKey;
+        let apiKeySource: string = config.apiKey ? "config.realtimeTranscription.providers.voxtral.apiKey" : envApiKey ? "env.MISTRAL_API_KEY" : "auth.mistral";
         if (!apiKey) {
           const auth = await resolveApiKeyForProvider({ provider: "mistral", cfg: req.cfg as OpenClawConfig | undefined });
           apiKey = requireApiKey(auth, "mistral");
+          apiKeySource = "auth.mistral";
         }
+        api?.logger.info(
+          `[voxtral] STT connect auth source=${apiKeySource} key=${maskApiKey(apiKey)} configKeyPresent=${config.apiKey ? "yes" : "no"} envKeyPresent=${envApiKey ? "yes" : "no"}`,
+        );
         _resolvedApiKey = apiKey;
         await doConnect(apiKey);
       } catch (error) {
@@ -383,13 +391,39 @@ function formatRealtimeConnectError(error: unknown): string {
     };
     const parts = [detail.message];
     if (detail.code != null) parts.push(`code=${String(detail.code)}`);
-    if (detail.cause instanceof Error) parts.push(`cause=${detail.cause.message}`);
-    else if (detail.cause != null) parts.push(`cause=${String(detail.cause)}`);
+    if (detail.cause instanceof Error) {
+      parts.push(`cause.name=${detail.cause.name}`);
+      parts.push(`cause.message=${detail.cause.message}`);
+      const causeDetail = detail.cause as Error & {
+        code?: unknown;
+        payload?: unknown;
+        rawPayload?: unknown;
+        cause?: unknown;
+      };
+      if (causeDetail.code != null) parts.push(`cause.code=${String(causeDetail.code)}`);
+      if (causeDetail.payload != null) parts.push(`cause.payload=${JSON.stringify(causeDetail.payload)}`);
+      if (causeDetail.rawPayload != null) parts.push(`cause.rawPayload=${JSON.stringify(causeDetail.rawPayload)}`);
+      if (causeDetail.cause instanceof Error) {
+        parts.push(`cause.cause.name=${causeDetail.cause.name}`);
+        parts.push(`cause.cause.message=${causeDetail.cause.message}`);
+      } else if (causeDetail.cause != null) {
+        parts.push(`cause.cause=${String(causeDetail.cause)}`);
+      }
+    } else if (detail.cause != null) {
+      parts.push(`cause=${String(detail.cause)}`);
+    }
     if (detail.payload != null) parts.push(`payload=${JSON.stringify(detail.payload)}`);
     if (detail.rawPayload != null) parts.push(`rawPayload=${JSON.stringify(detail.rawPayload)}`);
     return parts.join(" | ");
   }
   return String(error);
+}
+
+function maskApiKey(value: string | undefined): string {
+  const v = trimToUndefined(value);
+  if (!v) return "absent";
+  if (v.length <= 12) return `${v.slice(0, 3)}...${v.slice(-3)}`;
+  return `${v.slice(0, 6)}...${v.slice(-6)}`;
 }
 
 // ---------------------------------------------------------------------------

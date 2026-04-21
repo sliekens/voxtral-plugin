@@ -30,6 +30,7 @@ const DEFAULT_MISTRAL_API_KEY_PLACEHOLDER = "";
 const DEFAULT_MISTRAL_STT_SAMPLE_RATE = 8000;
 const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
 const DEFAULT_SILENCE_DURATION_MS = 800;
+const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 /** Minimum RMS energy to treat a PCM chunk as speech rather than silence/background. */
 const SPEECH_ENERGY_THRESHOLD = 300;
 
@@ -46,6 +47,7 @@ type MistralSttProviderConfig = {
   model: string;
   sampleRate: number;
   silenceDurationMs: number;
+  connectTimeoutMs: number;
 };
 
 // ---------------------------------------------------------------------------
@@ -137,6 +139,8 @@ function normalizeMistralSttProviderConfig(
     sampleRate: normalizePositiveInt(raw?.sampleRate) ?? DEFAULT_MISTRAL_STT_SAMPLE_RATE,
     silenceDurationMs:
       normalizePositiveNumber(raw?.silenceDurationMs) ?? DEFAULT_SILENCE_DURATION_MS,
+    connectTimeoutMs:
+      normalizePositiveInt(raw?.connectTimeoutMs) ?? DEFAULT_CONNECT_TIMEOUT_MS,
   };
 }
 
@@ -154,6 +158,8 @@ function readMistralSttProviderConfig(
     sampleRate: normalizePositiveInt(config.sampleRate) ?? normalized.sampleRate,
     silenceDurationMs:
       normalizePositiveNumber(config.silenceDurationMs) ?? normalized.silenceDurationMs,
+    connectTimeoutMs:
+      normalizePositiveInt(config.connectTimeoutMs) ?? normalized.connectTimeoutMs,
   };
 }
 
@@ -238,14 +244,25 @@ function createMistralTranscriptionSession(
   }
 
   async function doConnect(apiKey: string): Promise<void> {
+    const serverUrl = toMistralSdkServerUrl(config.baseUrl);
     const rtClient = new RealtimeTranscription({
       apiKey,
-      serverURL: toMistralSdkServerUrl(config.baseUrl),
+      serverURL: serverUrl,
     });
 
-    _connection = await rtClient.connect(config.model, {
-      audioFormat: { encoding: AudioEncoding.PcmS16le, sampleRate: config.sampleRate },
-    });
+    try {
+      _connection = await rtClient.connect(config.model, {
+        serverUrl,
+        timeoutMs: config.connectTimeoutMs,
+        audioFormat: { encoding: AudioEncoding.PcmS16le, sampleRate: config.sampleRate },
+      });
+    } catch (error) {
+      const detail = formatRealtimeConnectError(error);
+      throw new Error(
+        `Mistral realtime transcription connect failed (baseUrl=${config.baseUrl}, model=${config.model}, sampleRate=${config.sampleRate}): ${detail}`,
+        error instanceof Error ? { cause: error } : undefined,
+      );
+    }
 
     _isConnected = true;
 
@@ -354,6 +371,25 @@ function createMistralTranscriptionSession(
 
     isConnected: () => _isConnected && !_isClosed,
   };
+}
+
+function formatRealtimeConnectError(error: unknown): string {
+  if (error instanceof Error) {
+    const detail = error as Error & {
+      code?: unknown;
+      payload?: unknown;
+      rawPayload?: unknown;
+      cause?: unknown;
+    };
+    const parts = [detail.message];
+    if (detail.code != null) parts.push(`code=${String(detail.code)}`);
+    if (detail.cause instanceof Error) parts.push(`cause=${detail.cause.message}`);
+    else if (detail.cause != null) parts.push(`cause=${String(detail.cause)}`);
+    if (detail.payload != null) parts.push(`payload=${JSON.stringify(detail.payload)}`);
+    if (detail.rawPayload != null) parts.push(`rawPayload=${JSON.stringify(detail.rawPayload)}`);
+    return parts.join(" | ");
+  }
+  return String(error);
 }
 
 // ---------------------------------------------------------------------------

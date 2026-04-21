@@ -22,7 +22,6 @@ import {
 } from "openclaw/plugin-sdk/speech";
 
 const DEFAULT_MISTRAL_TTS_MODEL = "voxtral-mini-tts-2603";
-const DEFAULT_MISTRAL_API_KEY_PLACEHOLDER = "";
 const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
 
 type MistralTtsProviderConfig = {
@@ -98,7 +97,7 @@ function normalizeMistralProviderConfig(
   return {
     apiKey:
       normalizeResolvedSecretInputString({
-        value: raw?.apiKey ?? DEFAULT_MISTRAL_API_KEY_PLACEHOLDER,
+        value: raw?.apiKey,
         path: "messages.tts.providers.voxtral.apiKey",
       }) || undefined,
     baseUrl: normalizeMistralTtsBaseUrl(

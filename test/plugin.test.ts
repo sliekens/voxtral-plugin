@@ -15,14 +15,20 @@ describe("buildMistralSpeechProvider", () => {
     expect(provider.models).toContain("voxtral-mini-tts-2603");
   });
 
-  it("reports not configured when no API key is set", () => {
+  it("reports configured when Mistral auth is available", () => {
     const provider = buildMistralSpeechProvider();
     const configured = provider.isConfigured({
-      cfg: {},
+      cfg: {
+        auth: {
+          order: {
+            mistral: ["default"],
+          },
+        },
+      },
       providerConfig: {},
       timeoutMs: 5000,
     });
-    expect(configured).toBe(false);
+    expect(configured).toBe(true);
   });
 
   it("reports configured when providerConfig has apiKey", () => {
@@ -114,13 +120,19 @@ describe("buildMistralTranscriptionProvider", () => {
     expect(provider.label).toBe("Voxtral STT");
   });
 
-  it("reports not configured when no API key is set", () => {
+  it("reports configured when Mistral auth is available", () => {
     const provider = buildMistralTranscriptionProvider();
     const configured = provider.isConfigured({
-      cfg: {},
+      cfg: {
+        auth: {
+          order: {
+            mistral: ["default"],
+          },
+        },
+      },
       providerConfig: {},
     });
-    expect(configured).toBe(false);
+    expect(configured).toBe(true);
   });
 
   it("reports configured when providerConfig has apiKey", () => {
@@ -139,7 +151,7 @@ describe("buildMistralTranscriptionProvider", () => {
       rawConfig: {},
     });
     expect(config).toBeDefined();
-    expect(config?.model).toBe("voxtral-mini-stt-2603");
+    expect(config?.model).toBe("voxtral-mini-transcribe-realtime-2602");
     expect(config?.baseUrl).toBe("https://api.mistral.ai/v1");
   });
 

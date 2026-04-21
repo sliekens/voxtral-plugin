@@ -6,7 +6,7 @@ via the [Mistral API](https://mistral.ai).
 | Capability | Provider ID | Default model |
 |---|---|---|
 | Speech (TTS) | `voxtral` | `voxtral-mini-tts-2603` |
-| Realtime transcription (STT) | `voxtral` | `voxtral-mini-stt-2603` |
+| Realtime transcription (STT) | `voxtral` | `voxtral-mini-transcribe-realtime-2602` |
 
 ## Installation
 

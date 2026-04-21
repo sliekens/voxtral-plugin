@@ -11,7 +11,7 @@
     "@mistralai/mistralai": "^2.2.0"
   },
   "devDependencies": {
-    "openclaw": ">=2026.4.14",
+    "@types/node": "^25.6.0",
     "typescript": "^5.0.0",
     "vitest": "^3.0.0"
   },

@@ -26,6 +26,7 @@ import { RealtimeTranscription, AudioEncoding } from "@mistralai/mistralai/extra
 import type { RealtimeConnection } from "@mistralai/mistralai/extra/realtime";
 
 const DEFAULT_MISTRAL_STT_MODEL = "voxtral-mini-transcribe-realtime-2602";
+const DEFAULT_MISTRAL_API_KEY_PLACEHOLDER = "";
 const DEFAULT_MISTRAL_STT_SAMPLE_RATE = 8000;
 const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
 const DEFAULT_SILENCE_DURATION_MS = 800;
@@ -122,10 +123,11 @@ function normalizeMistralSttProviderConfig(
   const raw = asObject(providers?.voxtral) ?? asObject(rawConfig.voxtral);
   const modelProvider = findMistralModelProviderConfig(cfg);
   return {
-    apiKey: normalizeResolvedSecretInputString({
-      value: raw?.apiKey,
-      path: "realtimeTranscription.providers.voxtral.apiKey",
-    }),
+    apiKey:
+      normalizeResolvedSecretInputString({
+        value: raw?.apiKey ?? DEFAULT_MISTRAL_API_KEY_PLACEHOLDER,
+        path: "realtimeTranscription.providers.voxtral.apiKey",
+      }) || undefined,
     baseUrl: normalizeMistralSttBaseUrl(
       trimToUndefined(raw?.baseUrl) ??
         trimToUndefined(process.env.MISTRAL_STT_BASE_URL) ??

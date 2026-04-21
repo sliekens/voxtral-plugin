@@ -3,10 +3,10 @@
 OpenClaw plugin that adds Voxtral text-to-speech and real-time speech-to-text
 via the [Mistral API](https://mistral.ai).
 
-| Capability | Provider ID | Default model |
-|---|---|---|
-| Speech (TTS) | `voxtral` | `voxtral-mini-tts-2603` |
-| Realtime transcription (STT) | `voxtral` | `voxtral-mini-transcribe-realtime-2602` |
+| Capability                   | Config section                                | Provider ID | Default model                           |
+| ---------------------------- | --------------------------------------------- | ----------- | --------------------------------------- |
+| Speech (TTS)                 | `messages.tts`                                | `voxtral`   | `voxtral-mini-tts-2603`                 |
+| Realtime transcription (STT) | `plugins.entries.voice-call.config.streaming` | `voxtral`   | `voxtral-mini-transcribe-realtime-2602` |
 
 ## Installation
 
@@ -43,10 +43,18 @@ export MISTRAL_API_KEY=your-key-here
       }
     }
   },
-  "realtimeTranscription": {
-    "providers": {
-      "voxtral": {
-        "apiKey": "your-key-here"
+  "plugins": {
+    "entries": {
+      "voice-call": {
+        "config": {
+          "streaming": {
+            "providers": {
+              "voxtral": {
+                "apiKey": "your-key-here"
+              }
+            }
+          }
+        }
       }
     }
   }
@@ -88,21 +96,14 @@ Set a default voice:
 
 ```json
 {
-  "realtimeTranscription": {
-    "provider": "voxtral"
-  }
-}
-```
-
-Specify a language hint for better accuracy:
-
-```json
-{
-  "realtimeTranscription": {
-    "provider": "voxtral",
-    "providers": {
-      "voxtral": {
-        "language": "en"
+  "plugins": {
+    "entries": {
+      "voice-call": {
+        "config": {
+          "streaming": {
+            "provider": "voxtral"
+          }
+        }
       }
     }
   }
@@ -125,13 +126,20 @@ Specify a language hint for better accuracy:
       }
     }
   },
-  "realtimeTranscription": {
-    "provider": "voxtral",
-    "providers": {
-      "voxtral": {
-        "apiKey": "your-key-here",
-        "model": "voxtral-mini-stt-2603",
-        "language": "en"
+  "plugins": {
+    "entries": {
+      "voice-call": {
+        "config": {
+          "streaming": {
+            "provider": "voxtral",
+            "providers": {
+              "voxtral": {
+                "apiKey": "your-key-here",
+                "model": "voxtral-mini-transcribe-realtime-2602"
+              }
+            }
+          }
+        }
       }
     }
   }
@@ -150,13 +158,14 @@ tokens:
 
 ## Advanced options
 
-| Option | Where | Default | Description |
-|---|---|---|---|
-| `apiKey` | TTS + STT provider config | — | Mistral API key |
-| `baseUrl` | TTS + STT provider config | `https://api.mistral.ai/v1` | Custom API endpoint |
-| `model` | TTS + STT provider config | see above | Override the default model |
-| `voice` | TTS provider config | — | Default voice ID |
-| `language` | STT provider config | — | BCP-47 language code hint (e.g. `en`, `fr`) |
+| Option              | Where                     | Default                     | Description                                                   |
+| ------------------- | ------------------------- | --------------------------- | ------------------------------------------------------------- |
+| `apiKey`            | TTS + STT provider config | —                           | Mistral API key                                               |
+| `baseUrl`           | TTS + STT provider config | `https://api.mistral.ai/v1` | Custom API endpoint                                           |
+| `model`             | TTS + STT provider config | see above                   | Override the default model                                    |
+| `voice`             | TTS provider config       | —                           | Default voice ID                                              |
+| `sampleRate`        | STT provider config       | `8000`                      | Audio sample rate in Hz (e.g. `8000`, `16000`)                |
+| `silenceDurationMs` | STT provider config       | `800`                       | Milliseconds of silence before flushing the current utterance |
 
 You can also set the base URL via environment variable:
 

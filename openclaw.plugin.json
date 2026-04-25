@@ -6,8 +6,13 @@
     "speechProviders": ["voxtral"],
     "realtimeTranscriptionProviders": ["voxtral"]
   },
-  "providerAuthEnvVars": {
-    "voxtral": ["MISTRAL_API_KEY"]
+  "setup": {
+    "providers": [
+      {
+        "id": "voxtral",
+        "envVars": ["MISTRAL_API_KEY"]
+      }
+    ]
   },
   "configSchema": {
     "type": "object",

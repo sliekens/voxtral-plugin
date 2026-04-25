@@ -1,0 +1,16 @@
+### 1.0.1
+
+- Fixes compatibility with newer OpenClaw versions
+  - By replacing deprecated `providerAuthEnvVars` with `setup.providers[].envVars`
+- Adds a separate CHANGELOG.md file
+
+### 1.0.0
+
+- Initial release
+- Supports Voxtral TTS and real-time STT via the Mistral API
+- Supports reusing the same Mistral API key as the core plugin, or specifying separate keys for TTS and STT
+- Supports voices and models (currently only one TTS and one STT model, but more may be added in the future)
+- Supports directive tokens to override the voice or model on a per-message basis
+- Configurable sample rate and silence duration for STT
+- Integrates with the OpenClaw messages and voice call plugins
+- Integrates with Twilio via voice call plugin for real-time transcription of phone calls

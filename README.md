@@ -176,6 +176,12 @@ export MISTRAL_STT_BASE_URL=https://your-endpoint/v1
 
 ## Release notes
 
+### 1.0.1
+
+- Fix compatibility with newer OpenClaw versions
+  - By replacing deprecated `providerAuthEnvVars` with `setup.providers[].envVars`
+- Add separate CHANGELOG.md file
+
 ### 1.0.0
 
 - Initial release

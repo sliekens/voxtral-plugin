@@ -2,6 +2,9 @@
   "id": "voxtral",
   "name": "Voxtral Speech",
   "description": "Voxtral TTS and STT integration plugin",
+  "activation": {
+    "onStartup": true
+  },
   "contracts": {
     "speechProviders": ["voxtral"],
     "realtimeTranscriptionProviders": ["voxtral"]

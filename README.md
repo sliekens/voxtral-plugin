@@ -176,6 +176,11 @@ export MISTRAL_STT_BASE_URL=https://your-endpoint/v1
 
 ## Release notes
 
+### 1.0.2
+
+- Fix compatibility with newer OpenClaw versions
+  - By adding missing `activation.onStartup` field to `openclaw.plugin.json`
+
 ### 1.0.1
 
 - Fix compatibility with newer OpenClaw versions

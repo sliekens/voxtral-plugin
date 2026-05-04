@@ -1,19 +1,26 @@
 {
   "id": "voxtral",
+  "version": "1.0.3",
   "name": "Voxtral Speech",
   "description": "Voxtral TTS and STT integration plugin",
   "activation": {
     "onStartup": true
   },
   "contracts": {
-    "speechProviders": ["voxtral"],
-    "realtimeTranscriptionProviders": ["voxtral"]
+    "speechProviders": [
+      "voxtral"
+    ],
+    "realtimeTranscriptionProviders": [
+      "voxtral"
+    ]
   },
   "setup": {
     "providers": [
       {
         "id": "voxtral",
-        "envVars": ["MISTRAL_API_KEY"]
+        "envVars": [
+          "MISTRAL_API_KEY"
+        ]
       }
     ]
   },

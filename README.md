@@ -3,10 +3,21 @@
 OpenClaw plugin that adds Voxtral text-to-speech and real-time speech-to-text
 via the [Mistral API](https://mistral.ai).
 
-| Capability                   | Config section                                | Provider ID | Default model                           |
-| ---------------------------- | --------------------------------------------- | ----------- | --------------------------------------- |
-| Speech (TTS)                 | `messages.tts`                                | `voxtral`   | `voxtral-mini-tts-2603`                 |
-| Realtime transcription (STT) | `plugins.entries.voice-call.config.streaming` | `voxtral`   | `voxtral-mini-transcribe-realtime-2602` |
+| Capability                   | Config section                                | Provider ID | Default model                          |
+| ---------------------------- | --------------------------------------------- | ----------- | -------------------------------------- |
+| Speech (TTS)                 | `messages.tts`                                | `voxtral`   | `voxtral-mini-tts-3-1`                 |
+| Realtime transcription (STT) | `plugins.entries.voice-call.config.streaming` | `voxtral`   | `voxtral-mini-transcribe-realtime-3-1` |
+
+## Supported models
+
+| Capability                   | Model ID                                | Status                                                    |
+| ---------------------------- | --------------------------------------- | --------------------------------------------------------- |
+| Speech (TTS)                 | `voxtral-mini-tts-3-1`                  | Default (Voxtral Mini TTS 3.1)                            |
+| Speech (TTS)                 | `voxtral-mini-tts-3-0`                  | Supported (Voxtral Mini TTS 3)                            |
+| Speech (TTS)                 | `voxtral-mini-tts-2603`                 | Legacy (deprecated by Mistral, retires 2027-04-30)        |
+| Realtime transcription (STT) | `voxtral-mini-transcribe-realtime-3-1`  | Default (Voxtral Mini Transcribe Realtime 3.1)            |
+| Realtime transcription (STT) | `voxtral-mini-transcribe-realtime-3-0`  | Supported (Voxtral Mini Transcribe Realtime 3)            |
+| Realtime transcription (STT) | `voxtral-mini-transcribe-realtime-2602` | Legacy (deprecated by Mistral, retires 2027-04-30)        |
 
 ## Installation
 
@@ -121,7 +132,7 @@ Set a default voice:
         "voxtral": {
           "apiKey": "your-key-here",
           "voice": "your-voice-id",
-          "model": "voxtral-mini-tts-2603"
+          "model": "voxtral-mini-tts-3-1"
         }
       }
     }
@@ -135,7 +146,7 @@ Set a default voice:
             "providers": {
               "voxtral": {
                 "apiKey": "your-key-here",
-                "model": "voxtral-mini-transcribe-realtime-2602"
+                "model": "voxtral-mini-transcribe-realtime-3-1"
               }
             }
           }
@@ -153,7 +164,7 @@ tokens:
 
 ```
 [voxtral_voice: your-voice-id] Hello, this uses a specific voice.
-[voxtral_model: voxtral-mini-tts-2603] Hello, this uses a specific model.
+[voxtral_model: voxtral-mini-tts-3-1] Hello, this uses a specific model.
 ```
 
 ## Advanced options

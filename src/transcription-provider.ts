@@ -6,13 +6,12 @@
  * - Client-side silence detection for turn segmentation (Mistral has no server VAD)
  * - Partial transcript accumulation for real-time UI updates
  *
- * @see https://docs.mistral.ai/capabilities/audio/speech_to_text/realtime_transcription
+ * @see https://docs.mistral.ai/studio/audio/speech-to-text/transcribe-in-realtime
  */
 
 import { requireApiKey, resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth-runtime";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
+import type { OpenClawConfig, OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { normalizeResolvedSecretInputString } from "openclaw/plugin-sdk/secret-input";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
 import type {
   RealtimeTranscriptionProviderPlugin,
   RealtimeTranscriptionProviderConfig,
@@ -25,7 +24,12 @@ import { asObject, trimToUndefined } from "openclaw/plugin-sdk/speech";
 import { RealtimeTranscription, AudioEncoding } from "@mistralai/mistralai/extra/realtime";
 import type { RealtimeConnection } from "@mistralai/mistralai/extra/realtime";
 
-const DEFAULT_MISTRAL_STT_MODEL = "voxtral-mini-transcribe-realtime-2602";
+const DEFAULT_MISTRAL_STT_MODEL = "voxtral-mini-transcribe-realtime-3-1";
+const MISTRAL_STT_MODELS = [
+  "voxtral-mini-transcribe-realtime-3-1",
+  "voxtral-mini-transcribe-realtime-3-0",
+  "voxtral-mini-transcribe-realtime-2602",
+] as const;
 const DEFAULT_MISTRAL_STT_SAMPLE_RATE = 16000;
 const TWILIO_INPUT_SAMPLE_RATE = 8000;
 const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
@@ -120,6 +124,7 @@ function resolveMistralCfgAuthKind(
 function normalizeMistralSttProviderConfig(
   rawConfig: Record<string, unknown>,
   cfg: OpenClawConfig | undefined,
+  requestedModel?: string,
 ): MistralSttProviderConfig {
   const providers = asObject(rawConfig.providers);
   const raw = asObject(providers?.voxtral) ?? asObject(rawConfig.voxtral) ?? asObject(rawConfig);
@@ -134,7 +139,10 @@ function normalizeMistralSttProviderConfig(
         trimToUndefined(process.env.MISTRAL_STT_BASE_URL) ??
         trimToUndefined(modelProvider?.baseUrl),
     ),
-    model: trimToUndefined(raw?.model) ?? DEFAULT_MISTRAL_STT_MODEL,
+    model:
+      trimToUndefined(requestedModel) ??
+      trimToUndefined(raw?.model) ??
+      DEFAULT_MISTRAL_STT_MODEL,
     sampleRate: normalizePositiveInt(raw?.sampleRate) ?? DEFAULT_MISTRAL_STT_SAMPLE_RATE,
     silenceDurationMs:
       normalizePositiveNumber(raw?.silenceDurationMs) ?? DEFAULT_SILENCE_DURATION_MS,
@@ -431,22 +439,39 @@ function formatRealtimeConnectError(error: unknown): string {
 // ---------------------------------------------------------------------------
 
 export function buildMistralTranscriptionProvider(api?: OpenClawPluginApi): RealtimeTranscriptionProviderPlugin {
+  const isConfigured = ({
+    cfg,
+    providerConfig,
+  }: RealtimeTranscriptionProviderConfiguredContext): boolean => {
+    const c = cfg as OpenClawConfig | undefined;
+    const config = readMistralSttProviderConfig(providerConfig, c);
+    return (
+      Boolean(config.apiKey) ||
+      Boolean(trimToUndefined(process.env.MISTRAL_API_KEY)) ||
+      hasConfiguredSecret(findMistralModelProviderConfig(c)?.apiKey) ||
+      resolveMistralCfgAuthKind(c) === "configured"
+    );
+  };
+
   return {
     id: "voxtral",
     label: "Voxtral STT",
     autoSelectOrder: 15,
-    resolveConfig: ({ cfg, rawConfig }: RealtimeTranscriptionProviderResolveConfigContext) =>
-      normalizeMistralSttProviderConfig(rawConfig, cfg as OpenClawConfig | undefined),
-    isConfigured: ({ cfg, providerConfig }: RealtimeTranscriptionProviderConfiguredContext) => {
-      const c = cfg as OpenClawConfig | undefined;
-      const config = readMistralSttProviderConfig(providerConfig, c);
-      return (
-        Boolean(config.apiKey) ||
-        Boolean(trimToUndefined(process.env.MISTRAL_API_KEY)) ||
-        hasConfiguredSecret(findMistralModelProviderConfig(c)?.apiKey) ||
-        resolveMistralCfgAuthKind(c) === "configured"
-      );
-    },
+    defaultModel: DEFAULT_MISTRAL_STT_MODEL,
+    models: [...MISTRAL_STT_MODELS],
+    resolveConfig: ({
+      cfg,
+      rawConfig,
+      requestedModel,
+    }: RealtimeTranscriptionProviderResolveConfigContext) =>
+      normalizeMistralSttProviderConfig(
+        rawConfig,
+        cfg as OpenClawConfig | undefined,
+        requestedModel,
+      ),
+    isConfigured,
+    isConfiguredAsync: async (ctx: RealtimeTranscriptionProviderConfiguredContext) =>
+      isConfigured(ctx),
     createSession: (req: RealtimeTranscriptionSessionCreateRequest) =>
       createMistralTranscriptionSession(req.providerConfig, req, api),
   };

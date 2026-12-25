@@ -10,9 +10,24 @@ describe("buildMistralSpeechProvider", () => {
     expect(provider.label).toBe("Voxtral");
   });
 
-  it("lists the default TTS model", () => {
+  it("lists the supported TTS models and default", () => {
     const provider = buildMistralSpeechProvider();
-    expect(provider.models).toContain("voxtral-mini-tts-2603");
+    expect(provider.defaultModel).toBe("voxtral-mini-tts-3-1");
+    expect(provider.models).toEqual([
+      "voxtral-mini-tts-3-1",
+      "voxtral-mini-tts-3-0",
+      "voxtral-mini-tts-2603",
+    ]);
+  });
+
+  it("reports configured asynchronously when providerConfig has apiKey", async () => {
+    const provider = buildMistralSpeechProvider();
+    const configured = await provider.isConfiguredAsync?.({
+      cfg: {},
+      providerConfig: { apiKey: "test-key" },
+      timeoutMs: 5000,
+    });
+    expect(configured).toBe(true);
   });
 
   it("reports configured when Mistral auth is available", () => {
@@ -49,7 +64,7 @@ describe("buildMistralSpeechProvider", () => {
       timeoutMs: 5000,
     });
     expect(config).toBeDefined();
-    expect(config?.model).toBe("voxtral-mini-tts-2603");
+    expect(config?.model).toBe("voxtral-mini-tts-3-1");
     expect(config?.baseUrl).toBe("https://api.mistral.ai/v1");
   });
 
@@ -77,7 +92,7 @@ describe("buildMistralSpeechProvider", () => {
     const provider = buildMistralSpeechProvider();
     const result = provider.parseDirectiveToken?.({
       key: "voxtral_model",
-      value: "voxtral-large-tts",
+      value: "voxtral-mini-tts-3-0",
       policy: {
         enabled: true,
         allowText: true,
@@ -90,7 +105,7 @@ describe("buildMistralSpeechProvider", () => {
       },
     });
     expect(result?.handled).toBe(true);
-    expect(result?.overrides?.model).toBe("voxtral-large-tts");
+    expect(result?.overrides?.model).toBe("voxtral-mini-tts-3-0");
   });
 
   it("does not handle unknown directive tokens", () => {
@@ -144,6 +159,25 @@ describe("buildMistralTranscriptionProvider", () => {
     expect(configured).toBe(true);
   });
 
+  it("lists the supported realtime STT models and default", () => {
+    const provider = buildMistralTranscriptionProvider();
+    expect(provider.defaultModel).toBe("voxtral-mini-transcribe-realtime-3-1");
+    expect(provider.models).toEqual([
+      "voxtral-mini-transcribe-realtime-3-1",
+      "voxtral-mini-transcribe-realtime-3-0",
+      "voxtral-mini-transcribe-realtime-2602",
+    ]);
+  });
+
+  it("reports configured asynchronously when providerConfig has apiKey", async () => {
+    const provider = buildMistralTranscriptionProvider();
+    const configured = await provider.isConfiguredAsync?.({
+      cfg: {},
+      providerConfig: { apiKey: "test-key" },
+    });
+    expect(configured).toBe(true);
+  });
+
   it("resolves config with defaults", () => {
     const provider = buildMistralTranscriptionProvider();
     const config = provider.resolveConfig?.({
@@ -151,8 +185,18 @@ describe("buildMistralTranscriptionProvider", () => {
       rawConfig: {},
     });
     expect(config).toBeDefined();
-    expect(config?.model).toBe("voxtral-mini-transcribe-realtime-2602");
+    expect(config?.model).toBe("voxtral-mini-transcribe-realtime-3-1");
     expect(config?.baseUrl).toBe("https://api.mistral.ai/v1");
+  });
+
+  it("prefers requestedModel over configured STT model", () => {
+    const provider = buildMistralTranscriptionProvider();
+    const config = provider.resolveConfig?.({
+      cfg: {} as never,
+      rawConfig: { model: "voxtral-mini-transcribe-realtime-3-0" },
+      requestedModel: "voxtral-mini-transcribe-realtime-3-1",
+    });
+    expect(config?.model).toBe("voxtral-mini-transcribe-realtime-3-1");
   });
 
   it("creates a session object synchronously", () => {

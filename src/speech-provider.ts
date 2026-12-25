@@ -1,8 +1,7 @@
 import { Mistral } from "@mistralai/mistralai";
 import { requireApiKey, resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth-runtime";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
+import type { OpenClawConfig, OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { normalizeResolvedSecretInputString } from "openclaw/plugin-sdk/secret-input";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
 import type {
   SpeechProviderPlugin,
   SpeechDirectiveTokenParseContext,
@@ -21,7 +20,12 @@ import {
   truncateErrorDetail,
 } from "openclaw/plugin-sdk/speech";
 
-const DEFAULT_MISTRAL_TTS_MODEL = "voxtral-mini-tts-2603";
+const DEFAULT_MISTRAL_TTS_MODEL = "voxtral-mini-tts-3-1";
+const MISTRAL_TTS_MODELS = [
+  "voxtral-mini-tts-3-1",
+  "voxtral-mini-tts-3-0",
+  "voxtral-mini-tts-2603",
+] as const;
 const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
 
 type MistralTtsProviderConfig = {
@@ -349,7 +353,7 @@ async function mistralTTS(params: {
         model,
         input: text,
         ...(voice ? { voiceId: voice } : {}),
-        responseFormat: responseFormat as "mp3" | "opus" | "wav",
+        responseFormat,
       },
       { timeoutMs },
     );
@@ -375,11 +379,23 @@ async function mistralTTS(params: {
 }
 
 export function buildMistralSpeechProvider(api?: OpenClawPluginApi): SpeechProviderPlugin {
+  const isConfigured = ({ cfg, providerConfig }: SpeechProviderConfiguredContext): boolean => {
+    const c = cfg as OpenClawConfig | undefined;
+    const config = readMistralProviderConfig(providerConfig, c);
+    return (
+      Boolean(config.apiKey) ||
+      Boolean(trimToUndefined(process.env.MISTRAL_API_KEY)) ||
+      hasConfiguredSecret(findMistralModelProviderConfig(c)?.apiKey) ||
+      resolveMistralCfgAuthKind(c) === "configured"
+    );
+  };
+
   return {
     id: "voxtral",
     label: "Voxtral",
     autoSelectOrder: 15,
-    models: [DEFAULT_MISTRAL_TTS_MODEL],
+    defaultModel: DEFAULT_MISTRAL_TTS_MODEL,
+    models: [...MISTRAL_TTS_MODELS],
     resolveConfig: ({ cfg, rawConfig }: SpeechProviderResolveConfigContext) =>
       normalizeMistralProviderConfig(rawConfig, cfg as OpenClawConfig | undefined),
     parseDirectiveToken,
@@ -422,16 +438,8 @@ export function buildMistralSpeechProvider(api?: OpenClawPluginApi): SpeechProvi
         ? {}
         : { model: trimToUndefined(params.modelId) }),
     }),
-    isConfigured: ({ cfg, providerConfig }: SpeechProviderConfiguredContext) => {
-      const c = cfg as OpenClawConfig | undefined;
-      const config = readMistralProviderConfig(providerConfig, c);
-      return (
-        Boolean(config.apiKey) ||
-        Boolean(trimToUndefined(process.env.MISTRAL_API_KEY)) ||
-        hasConfiguredSecret(findMistralModelProviderConfig(c)?.apiKey) ||
-        resolveMistralCfgAuthKind(c) === "configured"
-      );
-    },
+    isConfigured,
+    isConfiguredAsync: async (ctx: SpeechProviderConfiguredContext) => isConfigured(ctx),
     synthesizeTelephony: async (req: SpeechTelephonySynthesisRequest) => {
       try {
         const cfg = req.cfg as OpenClawConfig | undefined;

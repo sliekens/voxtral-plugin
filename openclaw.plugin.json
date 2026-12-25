@@ -1,8 +1,8 @@
 {
   "id": "voxtral",
-  "version": "1.1.0",
-  "name": "Voxtral Speech",
-  "description": "Voxtral TTS and STT integration plugin",
+  "version": "1.1.1",
+  "name": "Mistral Voxtral",
+  "description": "Text-to-speech and realtime speech-to-text for OpenClaw using Mistral Voxtral.",
   "activation": {
     "onStartup": true
   },

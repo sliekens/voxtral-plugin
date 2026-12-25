@@ -5,8 +5,8 @@ import { buildMistralTranscriptionProvider } from "./src/transcription-provider.
 
 export default definePluginEntry({
   id: "voxtral",
-  name: "Voxtral Speech",
-  description: "Voxtral TTS and STT integration plugin",
+  name: "Mistral Voxtral",
+  description: "Text-to-speech and realtime speech-to-text for OpenClaw using Mistral Voxtral.",
   register(api: OpenClawPluginApi) {
     api.registerSpeechProvider(buildMistralSpeechProvider(api));
     api.registerRealtimeTranscriptionProvider(

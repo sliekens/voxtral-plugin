@@ -1,7 +1,6 @@
-# @sliekens/voxtral
+# Mistral Voxtral
 
-OpenClaw plugin that adds Voxtral text-to-speech and real-time speech-to-text
-via the [Mistral API](https://mistral.ai).
+Text-to-speech and realtime speech-to-text for OpenClaw using the [Mistral API](https://mistral.ai).
 
 | Capability                   | Config section                                | Provider ID | Default model                          |
 | ---------------------------- | --------------------------------------------- | ----------- | -------------------------------------- |
@@ -186,6 +185,10 @@ export MISTRAL_STT_BASE_URL=https://your-endpoint/v1
 ```
 
 ## Release notes
+
+### 1.1.1
+
+- Set plugin title to `Mistral Voxtral` and add package description for ClawHub and OpenClaw listings
 
 ### 1.1.0
 

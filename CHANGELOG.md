@@ -1,3 +1,7 @@
+### 1.1.1
+
+- Set plugin title to `Mistral Voxtral` and add package description for ClawHub and OpenClaw listings
+
 ### 1.1.0
 
 - Add Voxtral 3.1 and 3.0 models for TTS (`voxtral-mini-tts-3-1`, `voxtral-mini-tts-3-0`) and realtime STT (`voxtral-mini-transcribe-realtime-3-1`, `voxtral-mini-transcribe-realtime-3-0`)

@@ -1,3 +1,7 @@
+### 1.1.3
+
+- Replace `assets/icon.png` with the official Mistral Voxtral icon (`voxtral-tts-icon.svg`) and display it in `README.md`
+
 ### 1.1.2
 
 - Add the official Mistral gradient icon at `assets/icon.png` for ClawHub and OpenClaw listings

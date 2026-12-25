@@ -1,5 +1,7 @@
 # Mistral Voxtral
 
+<img src="assets/icon.png" alt="Mistral Voxtral" width="128" height="128" />
+
 Text-to-speech and realtime speech-to-text for OpenClaw using the [Mistral API](https://mistral.ai).
 
 | Capability                   | Config section                                | Provider ID | Default model                          |
@@ -185,6 +187,10 @@ export MISTRAL_STT_BASE_URL=https://your-endpoint/v1
 ```
 
 ## Release notes
+
+### 1.1.3
+
+- Replace `assets/icon.png` with the official Mistral Voxtral icon (`voxtral-tts-icon.svg`) and display it in `README.md`
 
 ### 1.1.2
 

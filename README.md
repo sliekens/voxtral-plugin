@@ -186,6 +186,10 @@ export MISTRAL_STT_BASE_URL=https://your-endpoint/v1
 
 ## Release notes
 
+### 1.1.2
+
+- Add the official Mistral gradient icon at `assets/icon.png` for ClawHub and OpenClaw listings
+
 ### 1.1.1
 
 - Set plugin title to `Mistral Voxtral` and add package description for ClawHub and OpenClaw listings

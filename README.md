@@ -187,6 +187,13 @@ export MISTRAL_STT_BASE_URL=https://your-endpoint/v1
 
 ## Release notes
 
+### 1.1.0
+
+- Add Voxtral 3.1 and 3.0 models for TTS (`voxtral-mini-tts-3-1`, `voxtral-mini-tts-3-0`) and realtime STT (`voxtral-mini-transcribe-realtime-3-1`, `voxtral-mini-transcribe-realtime-3-0`)
+- Switch default models to `voxtral-mini-tts-3-1` and `voxtral-mini-transcribe-realtime-3-1`, while keeping legacy `voxtral-mini-tts-2603` and `voxtral-mini-transcribe-realtime-2602` selectable
+- Upgrade `@mistralai/mistralai` to `^4.3.0` and update OpenClaw build metadata to `2026.12.21`
+- Add `isConfiguredAsync` on both providers and honor `requestedModel` in realtime STT config resolution
+
 ### 1.0.3
 
 - Fixes compatibility with newer OpenClaw versions
